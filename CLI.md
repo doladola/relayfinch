@@ -1,0 +1,112 @@
+# 独立命令行工具
+
+`relayfinch` 可以在 Codex 会话中提交后台任务、查看结果和管理用量。使用[插件](PLUGIN.md)无需安装独立 Skill。CLI 的 `authorize` 只对当前会话和实际目录生效，插件的 `project-authorize` 则允许同一项目的新会话继续委派。
+
+## 构建与安装
+
+需要 Go 1.26 和支持 App Server Unix 套接字及 `proxy --sock` 的原生 Codex CLI。以下构建命令均从仓库根目录运行。
+
+在 Windows 上，PowerShell 脚本会生成 Windows 和 Linux 两个 x64 发行目录。
+
+```powershell
+./build.ps1
+./dist/windows-amd64/relayfinch/bin/relayfinch.exe doctor
+```
+
+在 Linux 上可直接构建：
+
+```sh
+go build -trimpath -o skill/relayfinch/bin/relayfinch ./cmd/relayfinch
+./skill/relayfinch/bin/relayfinch doctor
+```
+
+在 SSH 主机上使用构建好的 Linux 包时，请传输整个 `dist/linux-amd64/relayfinch` 目录，核对文件哈希后在包内执行 `chmod 700 bin/relayfinch`。请勿传输密钥或运行记录。
+
+下文用 `relayfinch` 代指可执行文件的完整路径。请保留同级目录结构，程序会从 `bin` 旁的 `resources` 读取配置。
+
+可以直接运行包内的程序。若希望 Codex 自动发现 [Skill](skill/relayfinch/SKILL.md)，从发行包运行 `relayfinch install`，安装位置为 `$CODEX_HOME/skills/relayfinch`，默认在 `~/.codex/skills` 下。
+
+## 提交第一个任务
+
+在目标项目根目录的 Codex 会话中运行 `relayfinch doctor`，查看 `workspace` 和 `issues`。普通终端可能显示 `missing_thread_id`，请回到原 Codex 会话运行，勿自行编造 `CODEX_THREAD_ID`。执行主机需要配置 `OPENCODE_API_KEY`。诊断只能检查凭证是否存在，无法验证凭证是否有效或 Hook 是否已获信任。
+
+**以下操作会允许把任务说明、读取的文件和命令输出发送到 OpenCode Go，并消耗额度。** 只读权限限制写入，无法阻止所有本机读取。仅在确认允许外发这些数据后执行。每个新请求请使用唯一且不含秘密的编号。
+
+```sh
+relayfinch authorize read-only
+relayfinch run explore --request-id lookup-001 "查找命令行参数的解析入口，列出文件和函数"
+```
+
+单独运行派发命令并保存 JSON 回执。`accepted` 表示请求已受理。要等待任意一条未读结果，执行 `relayfinch wait --any`。只想查看已有结果时用 `relayfinch collect`。
+
+用实际任务编号替换 `TASK`，用对应的事件编号替换 `EVENT`。如果有多条结果，先核对请求编号。
+
+```sh
+relayfinch inspect TASK
+relayfinch result TASK
+```
+
+核实文件和函数后，记录评审并确认该事件。以下示例适用于已核实通过的结果，未通过时将 `pass` 改为 `fail` 并说明原因。
+
+```sh
+relayfinch review TASK pass "已对照源码核实参数解析入口"
+relayfinch ack EVENT
+```
+
+## 修改与返工
+
+允许修改工作区时，先运行 `relayfinch authorize workspace-write`，再提交 `develop` 任务。请等同目录的写入和测试结束后再开始下一项修改。
+
+```sh
+relayfinch run develop --request-id change-001 "仅修改参数解析测试，覆盖缺少参数值的情况，运行相关测试并报告退出码"
+```
+
+写入任务会在工作区创建 `.relayfinch-tmp-*`，存放临时文件和 Go 编译缓存。正常结束后会清理，强制终止可能留下目录。需要外部 Go 模块时，预先准备依赖并将 `GOMODCACHE` 设为绝对路径。该设置不会增加网络或写入权限。
+
+用 `relayfinch threads` 查找原会话编号 `THREAD`。同一问题需要修正时，使用上一次的任务编号续派，最多两次。
+
+```sh
+relayfinch send THREAD --parent-task TASK --request-id change-002 "请补充空字符串用例，并重新运行相关测试"
+```
+
+## 查看进度与停止任务
+
+| 命令 | 用途 |
+| --- | --- |
+| `relayfinch status` | 列出当前会话和目录的任务 |
+| `relayfinch inspect TASK` | 查看进程和最近活动。活动时间没有变化不一定表示卡住 |
+| `relayfinch steer TASK "补充说明"` | 向运行中的任务补充要求 |
+| `relayfinch interrupt TASK` | 请求停止，随后用 `status` 确认。必要时才用 `kill TASK` |
+| `relayfinch revoke` | 撤销当前会话在此目录的 CLI 授权 |
+| `relayfinch disable` / `relayfinch enable` | 暂停或恢复本机当前用户的新任务，影响其他会话 |
+
+`relayfinch tui` 打开交互界面。按 Enter 刷新，`n` 和 `p` 翻页，输入任务编号查看详情，`q` 退出。`stop TASK` 请求中断，`repair TASK 说明` 提交返工，两者都需要输入 `yes` 确认。返工会消耗额度。
+
+## 断线恢复
+
+在原主机、原会话和原项目目录运行 `relayfinch resume`。它会列出活动任务和未读结果，并在确认旧进程退出后尝试读取历史记录。恢复不会重新提交任务。
+
+状态为 `uncertain` 的任务仍占用名额。先用 `relayfinch inspect TASK` 核对进程、文件改动和其他副作用。确认监督进程与服务进程均已退出后，可用 `relayfinch recover TASK` 再次读取历史。历史记录超过 32 MiB 帧限制时可能无法取回。
+
+如果仍无法恢复，只有在人工核实没有残留写入、已检查外部影响并决定结束追踪后，才执行 `relayfinch resolve TASK checked-side-effects`。这会把任务标记为已中断，无法撤销已发生的修改。
+
+认证、额度或限流错误可能暂停后续请求。确认问题已解决后再执行 `relayfinch unpause`。程序不会自动切换付费端点。请在 [OpenCode Go](https://opencode.ai/docs/console/harnesses/codex/) 控制台核实额度和余额设置。
+
+## 用量和预算
+
+`relayfinch usage day` 按 UTC 创建日期统计当前会话和目录今日的用量。将 `day` 换为 `week`、`month` 或 `all` 可查询最近 7 天、30 天或全部记录。
+
+- `unknown` 单列未收到用量的任务。输入已包含缓存，输出已包含推理用量。
+- `all_scopes_today` 是本机当前用户所有会话今日已知用量的总和。
+- `duration` 统计创建和结束时间有效的已结束任务，包括零秒任务和用量未知的任务。`count`、`total_seconds` 和 `average_seconds` 分别表示数量、总秒数和平均秒数。没有样本时三者均为零。
+
+`relayfinch budget` 查看本机当前用户的限制。`relayfinch budget 50000 500000` 将单任务和每日上限分别设为 5 万和 50 万 token。`relayfinch budget 0 0` 解除限制。
+
+达到每日上限时，新请求会被拒绝，已有回执仍可查询。运行中的任务会根据用量报告请求中断。并发执行、报告延迟或缺失都可能导致超额，请另行设置供应商的账务限制。
+
+## 通知与卸载
+
+1. 用 `relayfinch hook-config plan` 查看拟添加的 Hook。需要通知时运行 `relayfinch hook-config apply`，再在 Codex 中逐项审阅并信任。原配置备份在同目录的 `relayfinch-hooks-backup.json`。已有备份或检测到 relayfinch 配置时，工具会停止。
+2. `PostToolUse` 只跟踪本次回执。`UserPromptSubmit` 在下次请求时最多补充十条活动或未读提示。也可以改用 `SessionStart`，两者选一。未收到通知时用 `relayfinch collect` 查询。
+3. 升级或卸载前，用 `relayfinch disable` 暂停新任务，在各原会话确认任务已经结束。配置过通知时先执行 `relayfinch hook-config restore`。如果配置已被手动修改，工具会拒绝覆盖。
+4. 从发行包运行 `relayfinch upgrade` 或 `relayfinch uninstall`。活动任务、未知安装或本地修改可能阻止替换。`relayfinch rollback` 可恢复上一份完整安装。卸载保留备份和 `~/.relayfinch` 中的私有数据。恢复使用时记得执行 `relayfinch enable`。

@@ -1,0 +1,6 @@
+model: ds-flash
+permission: read-only
+effort: low
+upgrade: high
+input: Question and scope
+output: Report conclusions, file locations, evidence and uncertainties

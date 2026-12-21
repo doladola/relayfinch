@@ -1,0 +1,6 @@
+model: ds-flash
+permission: workspace-write
+effort: high
+upgrade: max
+input: Goal, scope and acceptance criteria
+output: Describe edits, test results and issues

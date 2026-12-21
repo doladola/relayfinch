@@ -1,0 +1,9 @@
+max_active: 5
+startup_timeout_seconds: 20
+task_timeout_seconds: 1200
+interrupt_grace_seconds: 10
+hook_timeout_seconds: 1320
+default_model: ds-flash
+max_repairs: 2
+auto_wake: false
+allow_paid_fallback: false

@@ -1,0 +1,238 @@
+package main
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	_ "modernc.org/sqlite"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+var db *sql.DB
+var root, workspace, scope, cli, exe string
+
+type task struct {
+	Project                                                                              string `json:",omitempty"`
+	WorkspaceKey                                                                         string `json:",omitempty"`
+	ID, Request, Parent, Home, Thread, Turn, Model, Effort, Permission, Template, Config string
+	State, Phase, Reason, Delivery, Summary                                              string
+	Baseline, Cumulative                                                                 obj
+	Usage                                                                                obj
+	Evidence                                                                             []obj
+	Created, Finished, Deadline                                                          int64
+	PID, Server                                                                          int
+	Birth, ServerBirth, Socket                                                           string
+	Activity                                                                             string `json:",omitempty"`
+	LastActivity                                                                         int64  `json:",omitempty"`
+}
+
+func uid() string { return rand.Text()[:20] }
+func now() int64  { return time.Now().Unix() }
+func mkdir(path string) {
+	if e := os.Mkdir(path, 0700); e != nil && !os.IsExist(e) {
+		panic(e)
+	}
+	require(must(os.Lstat(path)).IsDir(), "unsafe_directory")
+}
+func openDB() {
+	mkdir(root)
+	private(root)
+	for _, s := range []string{"homes", "run", "deliveries"} {
+		mkdir(filepath.Join(root, s))
+	}
+	private(filepath.Join(root, "run"))
+	db = must(sql.Open("sqlite", filepath.Join(root, "ledger.sqlite")+"?_pragma=busy_timeout(5000)&_txlock=immediate"))
+	db.SetMaxOpenConns(1)
+	var version int
+	check(db.QueryRow("pragma user_version").Scan(&version))
+	require(version <= 1, "ledger_version")
+	if version == 0 {
+		must(db.Exec(`
+ CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,scope TEXT,request TEXT,digest TEXT,home TEXT,active INTEGER,data TEXT,beat INTEGER,UNIQUE(scope,request));
+ CREATE UNIQUE INDEX IF NOT EXISTS occupied ON tasks(home) WHERE active=1;
+ CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,task TEXT UNIQUE,ack INTEGER);
+ CREATE TABLE IF NOT EXISTS controls(task TEXT PRIMARY KEY,action TEXT,body TEXT);
+ CREATE TABLE IF NOT EXISTS flags(name TEXT PRIMARY KEY,value TEXT);
+ CREATE TABLE IF NOT EXISTS reviews(task TEXT PRIMARY KEY,result TEXT,note TEXT);
+ PRAGMA user_version=1;`))
+	}
+}
+
+type reader interface{ QueryRow(string, ...any) *sql.Row }
+
+func find(q reader, where string, arg string) *task {
+	var s string
+	e := q.QueryRow("SELECT data FROM tasks WHERE scope=? AND "+where+" ORDER BY rowid DESC LIMIT 1", scope, arg).Scan(&s)
+	if e == sql.ErrNoRows {
+		return nil
+	}
+	check(e)
+	var t task
+	check(json.Unmarshal([]byte(s), &t))
+	return &t
+}
+func get(id string) *task { t := find(db, "id=?", id); require(t != nil, "task_not_found"); return t }
+func flag(q reader, k string) string {
+	var v string
+	e := q.QueryRow("select value from flags where name=?", k).Scan(&v)
+	if e != sql.ErrNoRows {
+		check(e)
+	}
+	return v
+}
+func setFlag(k, v string) { must(db.Exec("insert or replace into flags values(?,?)", k, v)) }
+func reserve(req, thread, parent, name, prompt, effort string, write bool) (*task, bool) {
+	return reserveTask(req, thread, parent, name, prompt, effort, write, "")
+}
+func reserveTask(req, thread, parent, name, prompt, effort string, write bool, revision string) (*task, bool) {
+	require(req != "" && len(req) <= 128 && prompt != "", "request_and_prompt_required")
+	hash := digest([]any{thread, parent, name, prompt, effort, write})
+	tx := must(db.Begin())
+	defer tx.Rollback()
+	if old := find(tx, "request=?", req); old != nil {
+		require((old.Project != "") == (revision != ""), "request_conflict")
+		var d string
+		check(tx.QueryRow("select digest from tasks where id=?", old.ID).Scan(&d))
+		require(hash == d, "request_conflict")
+		return old, false
+	}
+	require(flag(tx, "disabled") == "" && flag(tx, "pause") == "", "dispatch_paused")
+	if limit := readLimits(tx).Daily; limit > 0 {
+		require(dailyTokens(tx) < limit, "daily_budget_exhausted")
+	}
+	grant := flag(tx, "grant:"+scope)
+	if revision != "" {
+		current := projectPermission(tx, localIdentity())
+		require(current.Revision == revision, "project_grant_changed")
+		grant = current.Permission
+	}
+	require(grant != "", "authorization_required")
+	require(os.Getenv(key) != "", "missing_key")
+	require(cli != "", "missing_codex")
+	t := &task{ID: uid(), Home: uid(), Thread: thread, Request: req, Parent: parent, State: "pending", Phase: "unsent", Model: model, Created: now(), Deadline: now() + int64(cfg.Timeout)}
+	t.Project = revision
+	t.WorkspaceKey = digest(workspace)
+	if thread != "" {
+		old := find(tx, "json_extract(data,'$.Thread')=?", thread)
+		require(old != nil && flag(tx, "retired:"+old.Home) == "", "thread_not_found")
+		require((old.Project != "") == (revision != ""), "thread_origin_mismatch")
+		t.Home = old.Home
+		t.Baseline = old.Cumulative
+		name = old.Template
+		t.Permission = old.Permission
+		if parent != "" {
+			require(parent == old.ID, "not_latest_parent")
+			for i, id := 0, parent; id != ""; i++ {
+				prev := find(tx, "id=?", id)
+				require(prev != nil && prev.Home == old.Home && prev.Finished != 0, "invalid_parent")
+				require(i < cfg.Repairs, "repair_limit")
+				id = prev.Parent
+			}
+		}
+	} else {
+		require(parent == "", "invalid_parent")
+	}
+	p, ok := tasks[name]
+	require(ok, "unknown_task")
+	if write {
+		require(name == "", "template_permission")
+		p.Permission = "workspace-write"
+	}
+	if t.Permission != "" {
+		if name == "" && !write {
+			p.Permission = t.Permission
+		}
+		require(p.Permission == t.Permission, "permission_mismatch")
+	}
+	require(grant == "workspace-write" || p.Permission == "read-only", "write_not_authorized")
+	if effort == "" {
+		effort = p.Effort
+	}
+	require(slices.Contains(efforts, effort), "invalid_effort")
+	t.Permission = p.Permission
+	t.Template = name
+	t.Effort = effort
+	t.Config = digest([]any{cfg, p, model, baseURL})
+	var count, busy int
+	check(tx.QueryRow("select count(*),count(case when home=? then 1 end) from tasks where active=1", t.Home).Scan(&count, &busy))
+	require(busy == 0, "thread_busy")
+	require(count < cfg.Max, "busy")
+	if count > 0 {
+		var conflict int
+		check(tx.QueryRow(`SELECT count(*) FROM tasks WHERE active=1 AND json_extract(data,'$.WorkspaceKey')=?
+			AND (?='workspace-write' OR json_extract(data,'$.Permission')='workspace-write')
+			AND (?<>'' OR json_extract(data,'$.Project') IS NOT NULL)`, t.WorkspaceKey, t.Permission, revision).Scan(&conflict))
+		require(conflict == 0, "workspace_busy")
+	}
+	must(tx.Exec("insert into tasks values(?,?,?,?,?,1,?,?)", t.ID, scope, req, hash, t.Home, encode(t), now()))
+	check(tx.Commit())
+	return t, true
+}
+func (t *task) usage(total obj) {
+	t.Cumulative = total
+	t.Usage = nil
+	if t.Baseline == nil && t.Thread != "" && flag(db, "used:"+t.Home) != "" {
+		return
+	}
+	for k, v := range total {
+		n, ok := v.(float64)
+		if !ok {
+			continue
+		}
+		if t.Baseline != nil {
+			b, ok := t.Baseline[k].(float64)
+			if !ok || b > n {
+				continue
+			}
+			n -= b
+		}
+		if t.Usage == nil {
+			t.Usage = obj{}
+		}
+		t.Usage[k] = n
+	}
+}
+func (t *task) save(final bool) {
+	tx := must(db.Begin())
+	defer tx.Rollback()
+	if final {
+		t.Finished = now()
+		must(tx.Exec("insert or replace into flags values(?,?)", "used:"+t.Home, "1"))
+	}
+	n := must(must(tx.Exec("update tasks set data=?,beat=?,active=? where id=? and scope=? and active=1 and json_extract(data,'$.PID')=?", encode(t), now(), !final, t.ID, scope, t.PID)).RowsAffected())
+	require(n == 1, "lost_ownership")
+	if final || t.State == "uncertain" {
+		must(tx.Exec("insert or ignore into events(id,task) values(?,?)", uid(), t.ID))
+		if final {
+			must(tx.Exec("update events set ack=null where task=?", t.ID))
+			must(tx.Exec("delete from controls where task=?", t.ID))
+		}
+	}
+	check(tx.Commit())
+}
+func list(unread bool) []obj {
+	q := "select data,coalesce(events.id,''),coalesce(reviews.result,''),coalesce(reviews.note,'') from tasks left join events on events.task=tasks.id left join reviews on reviews.task=tasks.id where scope=?"
+	if unread {
+		q += " and events.id is not null and ack is null"
+	}
+	rows := must(db.Query(q+" order by tasks.rowid", scope))
+	defer rows.Close()
+	out := []obj{}
+	for rows.Next() {
+		var s, event, result, note string
+		check(rows.Scan(&s, &event, &result, &note))
+		m := unpack(s)
+		m["Event"] = event
+		m["Review"] = result
+		m["Note"] = note
+		for _, k := range []string{"Socket", "ServerBirth", "Birth", "PID", "Server", "Baseline", "Cumulative", "Evidence", "Config"} {
+			delete(m, k)
+		}
+		out = append(out, m)
+	}
+	check(rows.Err())
+	return out
+}

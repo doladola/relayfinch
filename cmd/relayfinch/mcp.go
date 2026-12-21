@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const pluginVersion = "0.2.0"
+
+type identity struct{ host, uid, dir string }
+
+func localIdentity() identity {
+	wd, e := os.Getwd()
+	require(e == nil, "missing_cwd")
+	dir, e := filepath.EvalSymlinks(wd)
+	require(e == nil, "invalid_cwd")
+	u, e := user.Current()
+	require(e == nil, "missing_uid")
+	id := identity{must(os.Hostname()), u.Uid, physicalWorkspace(dir)}
+	require(id.host != "" && id.uid != "" && filepath.IsAbs(dir), "missing_identity")
+	return id
+}
+
+func (id identity) scopeFor(thread string) string {
+	return digest([]string{id.host, id.uid, thread, id.dir})
+}
+
+type connection struct {
+	identity
+	home     string
+	dispatch bool
+}
+
+func (c *connection) requestScope(meta mcp.Meta) (string, error) {
+	thread, _ := meta["threadId"].(string)
+	if thread == "" || strings.TrimSpace(thread) != thread || len(thread) > 128 || strings.ContainsAny(thread, "\r\n\x00") {
+		return "", errors.New("missing_or_invalid_thread_id")
+	}
+	if localIdentity() != c.identity {
+		return "", errors.New("host_user_or_workspace_changed")
+	}
+	// Codex multiplexes threads in one workspace. Never cache the caller.
+	return c.scopeFor(thread), nil
+}
+
+type statusInput struct {
+	Task    string `json:"task_id,omitempty"`
+	Request string `json:"request_id,omitempty"`
+	Unread  bool   `json:"unread_only,omitempty"`
+}
+
+func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in statusInput) (result *mcp.CallToolResult, output any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = errors.New("local_identity_or_ledger_error")
+			if p == "owner_mismatch" {
+				err = errors.New("owner_mismatch")
+			}
+		}
+	}()
+	scope, err := c.requestScope(r.Params.Meta)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch r.Params.Name {
+	case "relayfinch_probe":
+		_, cliErr := exec.LookPath("codex")
+		info := obj{
+			"host": c.host, "platform": runtime.GOOS + "/" + runtime.GOARCH,
+			"uid": c.uid, "workspace": c.dir, "scope": scope, "version": pluginVersion,
+			"key_present": os.Getenv(key) != "", "self_check": "unknown", "dispatch_enabled": false,
+			"cli_on_path": cliErr == nil, "socket_length_ok": len(filepath.Join(c.home, "run", "12345678901234")) < 104,
+		}
+		info["dispatch_tools"] = c.dispatch
+		if c.dispatch {
+			c.describeGrant(ctx, info)
+		}
+		return nil, info, nil
+	case "relayfinch_status":
+		snapshot, err := scopedSnapshot(ctx, c.home, scope, in)
+		return nil, snapshot, err
+	default:
+		return nil, nil, errors.New("unknown_tool")
+	}
+}
+
+func serveMCP(dispatch bool) error {
+	home, e := os.UserHomeDir()
+	require(e == nil, "missing_home")
+	require(filepath.IsAbs(home), "invalid_home")
+	if root == "" {
+		root = filepath.Join(home, ".relayfinch")
+	}
+	c := &connection{identity: localIdentity(), home: root, dispatch: dispatch}
+	// A portable launcher can use the installation directory as cwd.
+	// Never present its shared cache as the caller's project.
+	install := filepath.Dir(filepath.Dir(must(os.Executable())))
+	require(!sameDir(install, c.dir), "plugin_root_is_not_workspace")
+	s := c.readServer()
+	if dispatch {
+		exe = must(os.Executable())
+		if resources == "" {
+			resources = filepath.Join(filepath.Dir(exe), "..", "resources")
+		}
+		configure(resources)
+		c.addDispatch(s)
+	}
+	return s.Run(context.Background(), &mcp.StdioTransport{})
+}
+
+func (c *connection) readServer() *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "relayfinch", Version: pluginVersion}, nil)
+	tool := func(name, description string) *mcp.Tool {
+		return &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool), DestructiveHint: new(bool)}}
+	}
+	mcp.AddTool(s, tool("relayfinch_probe", "Inspect execution host, workspace, dispatch readiness and scope."), func(ctx context.Context, r *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return c.call(ctx, r, statusInput{})
+	})
+	mcp.AddTool(s, tool("relayfinch_status", "Read up to 50 tasks, filter unread, or look up one task_id or request_id with untrusted summary and execution evidence."), c.call)
+	return s
+}
+
+// The legacy ledger uses rollback journals. Never recover a hot journal or
+// open WAL shared memory here. Keep SQLite locking enabled for live readers.
+func snapshotDB(dir string) (*sql.DB, error) {
+	path := filepath.Join(dir, "ledger.sqlite")
+	for _, p := range []string{dir, path} {
+		f, err := os.Lstat(p)
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		if err != nil || (p == dir && !f.IsDir()) || (p == path && !f.Mode().IsRegular()) {
+			return nil, errors.New("unsafe_or_inaccessible_ledger")
+		}
+		checkOwner(p)
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(path + suffix); !os.IsNotExist(err) {
+			return nil, errors.New("ledger_busy_or_requires_recovery")
+		}
+	}
+	// SQLite file-format bytes 18 and 19 are both 1 for rollback mode.
+	f := must(os.Open(path))
+	defer f.Close()
+	var format [2]byte
+	if _, err := f.ReadAt(format[:], 18); err != nil || format != [2]byte{1, 1} {
+		return nil, errors.New("unsupported_ledger_format")
+	}
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/"), RawQuery: "mode=ro&_pragma=query_only(1)"}
+	return sql.Open("sqlite", u.String())
+}
+
+func (c *connection) describeGrant(ctx context.Context, info obj) {
+	conn, err := snapshotDB(c.home)
+	check(err)
+	if conn == nil {
+		return
+	}
+	defer conn.Close()
+	tx := must(conn.BeginTx(ctx, nil))
+	defer tx.Rollback()
+	g := projectPermission(tx, c.identity)
+	if g.Permission == "" {
+		return
+	}
+	info["project_permission"] = g.Permission
+	info["provider"] = provider
+	info["data_scope"] = transferScope
+	info["checked_at"] = g.Checked
+	info["self_check"] = "passed"
+	if g.Binary != exe || g.Build != projectBuild(g.CLI) {
+		info["self_check"] = "stale"
+		return
+	}
+	info["paused"] = flag(tx, "disabled") != "" || flag(tx, "pause") != ""
+	info["dispatch_enabled"] = info["key_present"] == true && info["paused"] == false && info["socket_length_ok"] == true && !projectBlocked(c.dir)
+}
+
+func readSnapshot(ctx context.Context, dir, scope string) (obj, error) {
+	return scopedSnapshot(ctx, dir, scope, statusInput{})
+}
+
+func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj, error) {
+	if in.Task != "" && in.Request != "" || len(in.Task) > 128 || len(in.Request) > 128 {
+		return nil, errors.New("invalid_selector")
+	}
+	tasks := []obj{}
+	out := obj{"ledger": "absent", "possibly_stale": true, "tasks": tasks, "unread": 0}
+	conn, err := snapshotDB(dir)
+	if err != nil || conn == nil {
+		return out, err
+	}
+	defer conn.Close()
+	tx := must(conn.BeginTx(ctx, nil))
+	defer tx.Rollback()
+	var version, unread int
+	check(tx.QueryRowContext(ctx, "pragma user_version").Scan(&version))
+	if version != 1 {
+		return nil, errors.New("unsupported_ledger_version")
+	}
+	check(tx.QueryRowContext(ctx, "SELECT count(*) FROM events e JOIN tasks t ON t.id=e.task WHERE t.scope=? AND e.ack IS NULL", scope).Scan(&unread))
+	query := `SELECT t.id,t.data,e.id FROM tasks t LEFT JOIN events e ON e.task=t.id AND e.ack IS NULL WHERE t.scope=?`
+	args := []any{scope}
+	if in.Task != "" {
+		query += " AND t.id=?"
+		args = append(args, in.Task)
+	}
+	if in.Request != "" {
+		query += " AND t.request=?"
+		args = append(args, in.Request)
+	}
+	if in.Unread {
+		query += " AND e.id IS NOT NULL"
+	}
+	rows := must(tx.QueryContext(ctx, query+" ORDER BY t.rowid DESC LIMIT 51", args...))
+	defer rows.Close()
+	for rows.Next() {
+		var id, data string
+		var event sql.NullString
+		check(rows.Scan(&id, &data, &event))
+		var t task
+		check(json.Unmarshal([]byte(data), &t))
+		row := obj{"task_id": id, "state": t.State, "phase": t.Phase, "unread_event": event.String}
+		if in.Task != "" || in.Request != "" {
+			row["finished"] = t.Finished > 0
+			row["template"] = t.Template
+			row["model"] = t.Model
+			row["effort"] = t.Effort
+			row["permission"] = t.Permission
+			row["activity"] = t.Activity
+			row["reason"] = t.Reason
+			row["delivery"] = t.Delivery
+			row["untrusted_summary"] = t.Summary
+			row["usage"] = t.Usage
+			row["evidence"] = t.Evidence
+			if t.Created > 0 && t.Finished >= t.Created {
+				row["duration_seconds"] = t.Finished - t.Created
+			}
+		}
+		tasks = append(tasks, row)
+	}
+	check(rows.Err())
+	out["ledger"] = "present"
+	out["unread"] = unread
+	out["truncated"] = len(tasks) > 50
+	out["tasks"] = tasks[:min(len(tasks), 50)]
+	return out, nil
+}
