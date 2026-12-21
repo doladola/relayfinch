@@ -1,0 +1,111 @@
+"""Prepare public dependencies separately from the offline native tests."""
+
+import argparse
+import base64
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import urllib.request
+
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = "0.178.0-alpha.5"
+# SHA-512 values for the platform-specific @openai/codex npm tarballs.
+PACKAGES = {
+    "win32": ("x86_64-pc-windows-msvc",
+              "giYYNejtLotjRwzjqlVSUbWA7wDKACc1Ktd9RduuiHQ+mUrf+RXpTMZpFie0rj+qBMdjFkThsvI+64FW0gEuDQ=="),
+    "linux": ("x86_64-unknown-linux-musl",
+              "Z41/8pgtEqUXewtv/tKClqCL29GAY/EMHJ0MbVKoGrDdZsimKOTIaiX7w/pd6Zak/Zb6SQRSHrOJQU5Rr+guQQ=="),
+}
+
+
+def verify(stream):
+    if hashlib.file_digest(stream, "sha512").digest() != base64.b64decode(PACKAGES[sys.platform][1]):
+        raise SystemExit("Codex CLI archive SHA-512 mismatch")
+    stream.seek(0)
+
+
+def prepare(archive):
+    subprocess.run(["go", "mod", "download"], cwd=ROOT, check=True)
+    url = f"https://registry.npmjs.org/@openai/codex/-/codex-{VERSION}-{sys.platform}-x64.tgz"
+    with urllib.request.urlopen(url, timeout=120) as source, archive.open("xb+") as dest:
+        shutil.copyfileobj(source, dest)
+        dest.seek(0)
+        verify(dest)
+
+
+def test(archive, home):
+    with archive.open("rb") as stream:
+        verify(stream)
+        with tarfile.open(fileobj=stream, mode="r:gz") as package:
+            package.extractall(home, filter="data")
+    binary = home / "package/vendor" / PACKAGES[sys.platform][0] / "bin"
+    windows = sys.platform == "win32"
+    cli = binary / ("codex.exe" if windows else "codex")
+    if not cli.is_file():
+        raise SystemExit("Missing native Codex CLI")
+
+    # Carry over tool locations and public Go caches, never model credentials,
+    # personal Codex settings, live-test switches or CI tokens.
+    keep = "PATH SYSTEMROOT WINDIR COMSPEC PATHEXT PROGRAMFILES PROGRAMDATA USERNAME USER LANG"
+    env = {k: os.environ[k] for k in keep.split() if k in os.environ}
+    env.update(GOWORK="off", GOENV="off", GOTOOLCHAIN="local", GOPROXY="off")
+    # Resolve the prepared module cache before switching to the disposable home.
+    cache_env = {k: os.environ[k] for k in ("HOME", "USERPROFILE", "GOPATH", "GOMODCACHE")
+                 if k in os.environ}
+    env["GOMODCACHE"] = subprocess.check_output(
+        ["go", "env", "GOMODCACHE"], cwd=ROOT, env=env | cache_env, text=True
+    ).strip()
+    env["GOCACHE"] = str(home / "build")
+    # Codex refuses to create helper binaries when CODEX_HOME is under TMPDIR.
+    (home / ".codex").mkdir()
+    tmp = home / "tmp"
+    tmp.mkdir()
+    env.update(PATH=str(binary) + os.pathsep + env["PATH"], CODEX_HOME=str(home / ".codex"),
+               HOME=str(home), USERPROFILE=str(home), TEMP=str(tmp), TMP=str(tmp), TMPDIR=str(tmp))
+
+    def run(*args):
+        print("+", *args, flush=True)
+        subprocess.run(args, check=True, cwd=ROOT, env=env)
+
+    run(cli, "--version")
+    run("go", "version")
+    run("go", "mod", "verify")
+    unformatted = subprocess.check_output(["gofmt", "-l", "cmd"], cwd=ROOT, env=env)
+    if unformatted:
+        raise SystemExit("Run gofmt on:\n" + unformatted.decode())
+    run("go", "vet", "./...")
+    run("go", "test", "-count=1", "-timeout=7m", "-skip=^TestA12$", "./...")
+    market = home / "market"
+    run(sys.executable, "-I", "build_plugin.py", "windows" if windows else "linux", market)
+    plugin = (sys.executable, "-I", "test_plugin.py", market)
+    if not windows:
+        run(*plugin, "--linux-stdio")
+    run(*plugin)
+    run(*plugin, "--approval", "--check-consent")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=["prepare", "test"])
+    parser.add_argument("archive", type=Path)
+    args = parser.parse_args()
+    if args.phase == "prepare":
+        prepare(args.archive)
+    else:
+        # Match test_plugin.py's consent fixture. Windows TemporaryDirectory
+        # can prevent the sandboxed shell from entering a child workspace.
+        home = Path.home() / (".rf-" + secrets.token_hex(5))
+        if os.name == "nt":
+            home.mkdir()
+        else:
+            home.mkdir(mode=0o700)
+        try:
+            test(args.archive, home)
+        finally:
+            shutil.rmtree(home)

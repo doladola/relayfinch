@@ -254,8 +254,13 @@ func TestMCPOfflineBoundary(t *testing.T) {
 				}
 				for _, v := range unpack(data)["input"].([]any) {
 					m := v.(obj)
-					if m["type"] == "function_call_output" && strings.Contains(str(m, "output"), "BOUNDARY-OK") {
-						evidence.Store(true)
+					if m["type"] == "function_call_output" {
+						out := str(m, "output")
+						if strings.Contains(out, "BOUNDARY-OK") {
+							evidence.Store(true)
+						} else {
+							t.Logf("boundary command: %.800s", out)
+						}
 					}
 				}
 				respond(w, answer)

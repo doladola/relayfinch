@@ -2,6 +2,21 @@
 
 先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、Python 3.12 和原生 Codex CLI。
 
+## 自动化离线回归
+
+[GitHub Actions 工作流](../../.github/workflows/offline.yml) 在推送到 `main`、提交拉取请求或手动触发时运行。Windows Server 2025 和 Ubuntu 24.04 分别运行原生 amd64 测试，一端失败不会取消另一端。工作流只有仓库内容读取权限，不需要模型密钥。每个作业限时 25 分钟。
+
+在仓库根目录使用 [CI 入口](../../scripts/ci.py) 复现。准备 Go 1.26、Python 3.12 和可写的用户目录，Windows 还需 PowerShell 7。使用全新的压缩包路径。Linux 将下列命令的 `python` 换为 `python3`。
+
+```sh
+python -I scripts/ci.py prepare ../codex-ci.tgz
+python -I scripts/ci.py test ../codex-ci.tgz
+```
+
+- `prepare` 需要访问公开依赖源。它下载 Go 模块和当前平台的官方 Codex CLI 包，核对固定的 SHA-512，不安装全局程序。压缩包只供本机复测，勿提交。更新版本时同步核对两个平台的校验值。
+- `test` 可复用压缩包和同一 Go 模块缓存。它先复核校验值，再创建独立环境运行格式检查、模块校验、静态检查和默认 Go 测试。随后构建插件，验证默认包、委派包及授权撤销，Linux 还验证 stdio。真实服务用例显式跳过，压力开关和模型密钥不传入测试进程。
+- 离线阶段关闭 Go 模块下载和工具链自动切换，模型响应来自回环服务。工作流不设置系统防火墙。执行边界测试需要原生 CLI、可用的本机套接字和进程隔离能力。宿主不支持时保留失败结果，按[环境排查指南](VALIDATION.md)定位，不放宽权限。
+
 ## 插件与命令行测试
 
 在隔离环境中运行以下 PowerShell 命令。请使用尚不存在的输出目录。Windows 写入和离线 Shell 测试需要正常用户进程。不要在嵌套沙箱失败后放宽 ACL。测试脚本会创建临时 Home，拒绝模型提出的派发请求；Go 集成测试在独立进程中使用回环 Responses 和合成凭证。

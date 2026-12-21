@@ -5,7 +5,7 @@
 | 目标 | 从这里开始 |
 | --- | --- |
 | 修改任务执行、权限或恢复行为 | [架构与设计决策](ARCHITECTURE.md) |
-| 复现问题、运行回归 | [测试指南](TESTING.md) · [验证范围和沙箱排查](VALIDATION.md) |
+| 复现问题、运行回归 | [自动化离线回归](TESTING.md#自动化离线回归) · [测试指南](TESTING.md) · [验证范围和沙箱排查](VALIDATION.md) |
 | 规划下一步或准备交付 | [开发优先级](ROADMAP.md) · [发布清单](RELEASE.md) |
 | 使用 AI 协作 | [仓库工作约定](../../AGENTS.md) |
 
