@@ -10,17 +10,17 @@ import (
 // The supervisor keeps one random key in memory for this task only.
 // A fingerprint permits equality checks without persisting a reusable command hash.
 func (t *task) recordEvidence(it obj, at int64, salt []byte) {
-	t.recordEvidenceWithFileChanges(it, at, salt, 0)
+	t.recordEvidenceWithFileChanges(it, at, salt, 0, false)
 }
 
-func (t *task) recordEvidenceWithFileChanges(it obj, at int64, salt []byte, fileChanges int) {
+func (t *task) recordEvidenceWithFileChanges(it obj, at int64, salt []byte, fileChanges int, known bool) {
 	e := obj{"id": it["id"], "type": it["type"], "status": it["status"], "exit": it["exitCode"]}
 	isFileChange := it["type"] == "fileChange"
 	isCommand := it["type"] == "commandExecution"
 	if t.Created > 0 && at >= t.Created {
 		elapsed := at - t.Created
 		e["elapsed_seconds"] = elapsed
-		if t.FirstWriteSeconds == nil && (isFileChange && it["status"] == "completed" || isCommand && fileChanges > 0) {
+		if t.FirstWriteSeconds == nil && (isFileChange && it["status"] == "completed" || isCommand && known && fileChanges > 0) {
 			t.FirstWriteSeconds = &elapsed
 		}
 	}
@@ -31,7 +31,7 @@ func (t *task) recordEvidenceWithFileChanges(it obj, at int64, salt []byte, file
 		if ms, ok := it["durationMs"].(float64); ok && ms >= 0 {
 			e["elapsed_ms"] = ms
 		}
-		if fileChanges > 0 {
+		if known {
 			e["file_changes"] = fileChanges
 		}
 		cmd := str(it, "command")

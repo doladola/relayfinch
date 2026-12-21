@@ -207,8 +207,8 @@ func (t *task) watch(r *rpc, start int) {
 					t.recordEvidence(it, now(), fingerprintKey)
 					t.save(false)
 				case "commandExecution":
-					changes := writeTracker.commandCompleted(it)
-					t.recordEvidenceWithFileChanges(it, now(), fingerprintKey, changes)
+					changes, known := writeTracker.commandCompleted(it)
+					t.recordEvidenceWithFileChanges(it, now(), fingerprintKey, changes, known)
 					t.save(false)
 				}
 			case "thread/tokenUsage/updated":

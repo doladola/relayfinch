@@ -225,14 +225,14 @@ func (tracker *workspaceWriteTracker) commandStarted(item obj) {
 	tracker.batch.activeCount++
 }
 
-func (tracker *workspaceWriteTracker) commandCompleted(item obj) int {
+func (tracker *workspaceWriteTracker) commandCompleted(item obj) (int, bool) {
 	if !tracker.enabled || tracker.batch == nil {
-		return 0
+		return 0, false
 	}
 	id := str(item, "id")
 	if tracker.batch.active[id] <= 0 {
 		tracker.batch.ambiguous = true
-		return 0
+		return 0, false
 	}
 	tracker.batch.active[id]--
 	if tracker.batch.active[id] == 0 {
@@ -240,18 +240,18 @@ func (tracker *workspaceWriteTracker) commandCompleted(item obj) int {
 	}
 	tracker.batch.activeCount--
 	if tracker.batch.activeCount > 0 {
-		return 0
+		return 0, false
 	}
 	batch := tracker.batch
 	tracker.batch = nil
 	if !batch.snapshotOK || batch.native || batch.ambiguous {
-		return 0
+		return 0, false
 	}
 	after, ok := captureWorkspaceSnapshot(tracker.dir)
 	if !ok {
-		return 0
+		return 0, false
 	}
-	return changedWorkspaceFiles(batch.before, after)
+	return changedWorkspaceFiles(batch.before, after), true
 }
 
 func (tracker *workspaceWriteTracker) nativeChangeStarted() {
