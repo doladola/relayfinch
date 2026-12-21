@@ -51,6 +51,7 @@ func classify(s string) string {
 	return reason
 }
 func (t *task) deliver(raw string) {
+	t.Summary = ""
 	if secret := os.Getenv(key); secret != "" {
 		raw = strings.ReplaceAll(raw, secret, "[redacted]")
 	}
@@ -71,6 +72,5 @@ func (t *task) deliver(raw string) {
 		}
 	}
 	t.Delivery = "valid"
-	s := []rune(d.Summary)
-	t.Summary = string(s[:min(400, len(s))])
+	t.Summary = d.Summary
 }

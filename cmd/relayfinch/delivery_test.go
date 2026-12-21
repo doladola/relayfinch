@@ -44,7 +44,10 @@ func TestDeliveryValidation(t *testing.T) {
 	}
 
 	limit := strings.Repeat("界", 399) + "🚀"
-	for summary, want := range map[string]string{"ok": "ok", limit: limit, limit + "x": limit} {
+	for summary, want := range map[string]string{
+		"ok": "ok", limit: limit, limit + "x": limit + "x",
+		limit + "fixture-secret尾部": limit + "[redacted]尾部",
+	} {
 		job := task{ID: uid()}
 		job.deliver(strings.Replace(valid, "ok", summary, 1))
 		if job.Delivery != "valid" || job.Summary != want {

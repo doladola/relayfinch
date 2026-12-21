@@ -3,10 +3,22 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 )
+
+func findCodex(_ string) string {
+	path, err := exec.LookPath("codex")
+	if err != nil {
+		path, err = exec.LookPath(filepath.Join(must(os.UserHomeDir()), ".local", "bin", "codex"))
+	}
+	if err != nil {
+		return ""
+	}
+	return must(filepath.Abs(path))
+}
 
 func init()                                { syscall.Umask(0077) }
 func physicalWorkspace(path string) string { return path }

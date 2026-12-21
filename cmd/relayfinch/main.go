@@ -45,14 +45,7 @@ func main() {
 		root = filepath.Join(must(os.UserHomeDir()), ".relayfinch")
 	}
 	workspace = physicalWorkspace(must(filepath.EvalSymlinks(must(os.Getwd()))))
-	var lookupErr error
-	cli, lookupErr = exec.LookPath("codex")
-	if lookupErr != nil {
-		cli, _ = exec.LookPath(filepath.Join(must(os.UserHomeDir()), ".local", "bin", "codex"))
-	}
-	if cli != "" {
-		cli = must(filepath.Abs(cli))
-	}
+	cli = findCodex(workspace)
 	configure(resources)
 	args := os.Args[1:]
 	require(len(args) > 0, "command_required")

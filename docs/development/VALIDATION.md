@@ -19,11 +19,19 @@
 
 | 风险 | 优先复测 |
 | --- | --- |
+| Windows 普通终端找不到 Desktop 自带的 CLI、优先选中了项目内的程序 | TestFindCodexWindows |
+| 长摘要丢失末尾内容或脱敏失效 | TestDeliveryValidation、TestMCPDispatch |
 | 空库检查产生写入、身份串用、并发读退化 | TestMCPIdentity、TestMCPConcurrentReaders、TestMCPReadLegacy |
 | 审批绕过、项目配置影响程序选择 | TestProjectGuards、TestProjectBlockedAtRepositoryBoundary、TestAllowedPathFiltersWorkspace |
 | 丢失回执、重复执行、通知乱序 | TestLostAck、TestResume、TestMCPOutOfOrderNotifications、TestHookTimeoutRecovery |
 | 临时目录泄漏、缓存越界、意外继承凭证 | TestShell、TestScratchIsolation、TestScratchCleanup、TestGoModCacheForwarding |
 | 并发冲突、误停其他任务、预算与耗时 | TestCapacity、TestKillOne、TestUsageBudgetAndDashboard、TestUsageDuration |
+
+## Windows CLI 发现与摘要回归
+
+在独立的 Windows 测试进程中使用临时 Home，保留指向 Desktop 安装位置的 `LOCALAPPDATA`。从该进程的 `PATH` 移除 Codex，确认 `Get-Command codex.exe` 找不到命令后，用新构建的 RelayFinch 运行 `doctor` 和 `self-check`。检查 `cli` 指向预期的 Desktop 程序，代理可用，两个模板均通过离线检查。无需为实际项目授权。
+
+`TestMCPDispatch` 使用回环服务返回超过 400 个字符的摘要，包含中文、表情和末尾标记。断开后复用原请求编号，核对只执行一次，且按请求编号查询的摘要与模拟服务返回值完全一致。
 
 ## 区分运行环境与产品行为
 

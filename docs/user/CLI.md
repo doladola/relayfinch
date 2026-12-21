@@ -6,6 +6,8 @@
 
 需要 Go 1.26 和支持 App Server Unix 套接字及 `proxy --sock` 的原生 Codex CLI。以下构建命令均从仓库根目录运行。
 
+Windows 下，RelayFinch 依次查找 `PATH` 中的绝对目录、`%USERPROFILE%\.local\bin` 和 `%LOCALAPPDATA%\OpenAI\Codex\bin\<版本目录>` 下的 `codex.exe`。如果 Desktop 留有多个版本，优先使用程序文件修改时间最新的版本。不会选择当前项目目录内的程序或 `.cmd` 脚本。可用 `relayfinch doctor` 的 `cli` 字段核对实际路径。
+
 在 Windows 上，PowerShell 脚本会生成 Windows 和 Linux 两个 x64 发行目录。
 
 ```powershell

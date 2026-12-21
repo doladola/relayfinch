@@ -60,7 +60,7 @@ python3 -I build_plugin.py prepare "$market" --cache-home "$targetHome"
 
 检查市场目录下的 `plugins/relayfinch/.mcp.json`。其中的 `command` 应指向目标 `CODEX_HOME` 下的插件缓存，参数应为 `mcp` 或 `mcp --dispatch`。如果已有本机市场，请先将 `$market` 设为该目录的绝对路径。
 
-确认来源可信后，在同一终端执行以下命令，或在客户端添加该本地市场并安装 `relayfinch`。
+确认来源可信后，在同一终端执行以下命令，或在客户端添加该本地市场并安装 `relayfinch`。Windows 上如果终端找不到 `codex` 命令，可直接在客户端安装。RelayFinch [自动查找原生 CLI](CLI.md#构建与安装) 不会修改终端的 `PATH`。
 
 ```sh
 codex plugin marketplace add "$market"
@@ -72,6 +72,8 @@ codex plugin add relayfinch@relayfinch-local
 > 请调用 relayfinch_probe，列出执行主机、用户、项目目录和可用的委派权限。
 
 核对 `host`、`uid` 和 `workspace`。如果显示的是本机而项目在远端，请停止操作。默认包返回 `dispatch_tools=false`，此时已可[查询任务](GUIDE.md#查询和中断)。仅需查询时，安装到此完成。
+
+使用 `relayfinch_status` 按 `task_id` 或 `request_id` 查询详情时，`untrusted_summary` 返回新交付的完整摘要。旧账本中已截短的摘要不会自动补全。摘要来自模型，评审前请核对实际改动与执行证据。
 
 ## 项目授权
 
@@ -113,7 +115,7 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.0/bin/rela
 | `relayfinch_probe` 的结果 | 处理方法 |
 | --- | --- |
 | `dispatch_tools=false` | 当前安装的是查询包。按下文的切换步骤换成带 `--dispatch` 的包 |
-| `cli_on_path=false` | 检查启动 Codex 的环境是否能找到原生 `codex` |
+| `cli_on_path=false` 或 `missing_codex` | 检查[原生 CLI 查找路径](CLI.md#构建与安装)。Windows 上可把可信的 `codex.exe` 所在目录加入当前终端的 `PATH` 后重试 |
 | 委派包中 `key_present=false` | 检查客户端是否把执行主机的凭证传给插件。无需显示密钥内容 |
 | 缺少 `project_permission` 或 `self_check=stale` | 核对目录、版本和自检结果，再决定是否重新授权 |
 | `paused=true` | 检查是否已全局停用或因供应商错误暂停 |

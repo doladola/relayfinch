@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -75,12 +74,11 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 	}
 	switch r.Params.Name {
 	case "relayfinch_probe":
-		_, cliErr := exec.LookPath("codex")
 		info := obj{
 			"host": c.host, "platform": runtime.GOOS + "/" + runtime.GOARCH,
 			"uid": c.uid, "workspace": c.dir, "scope": scope, "version": pluginVersion,
 			"key_present": os.Getenv(key) != "", "self_check": "unknown", "dispatch_enabled": false,
-			"cli_on_path": cliErr == nil, "socket_length_ok": len(filepath.Join(c.home, "run", "12345678901234")) < 104,
+			"cli_on_path": findCodex(c.dir) != "", "socket_length_ok": len(filepath.Join(c.home, "run", "12345678901234")) < 104,
 		}
 		info["dispatch_tools"] = c.dispatch
 		if c.dispatch {

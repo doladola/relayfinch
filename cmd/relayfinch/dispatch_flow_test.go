@@ -97,6 +97,8 @@ func (s *testSession) invoke(name string, in any, fail bool) obj {
 }
 
 func TestMCPDispatch(t *testing.T) {
+	summary := strings.Repeat("只读验收🚀", 120) + "末尾证据"
+	longAnswer := strings.Replace(answer, `"ok"`, encode(summary), 1)
 	var calls atomic.Int32
 	received := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -120,7 +122,7 @@ func TestMCPDispatch(t *testing.T) {
 			}
 			return
 		}
-		respond(w, answer)
+		respond(w, longAnswer)
 	}))
 	defer server.Close()
 	f := setupPlugin(t, server.URL)
@@ -168,7 +170,7 @@ func TestMCPDispatch(t *testing.T) {
 	close(release)
 	task := f.wait(id)
 	detail := s.invoke("status", obj{"request_id": "r1"}, false)["tasks"].([]any)[0].(obj)
-	if detail["task_id"] != id || detail["delivery"] != "valid" || detail["untrusted_summary"] != "ok" || sub(detail, "usage")["totalTokens"] != float64(13) {
+	if detail["task_id"] != id || detail["delivery"] != "valid" || detail["untrusted_summary"] != summary || sub(detail, "usage")["totalTokens"] != float64(13) {
 		t.Fatal(detail)
 	}
 	if task.State != "completed" || task.Delivery != "valid" || calls.Load() != 1 {

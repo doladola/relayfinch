@@ -4,6 +4,7 @@ import (
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -12,14 +13,87 @@ import (
 // EvalSymlinks can leave a directory junction in the path. Resolve the
 // directory handle to a local DOS path before calculating the task scope.
 func physicalWorkspace(path string) string {
-	f := must(os.Open(path))
+	dir := must(finalPath(path))
+	require(dir != "", "invalid_cwd")
+	require(localDOSPath(dir), "unsupported_workspace")
+	return dir
+}
+
+func localDOSPath(path string) bool {
+	return filepath.IsAbs(path) && len(filepath.VolumeName(path)) == 2
+}
+
+func finalPath(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
 	defer f.Close()
 	buf := make([]uint16, 32768)
-	n := must(windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0))
-	require(n > 0 && int(n) < len(buf), "invalid_cwd")
-	dir := strings.TrimPrefix(windows.UTF16ToString(buf[:n]), "\\\\?\\")
-	require(len(dir) >= 3 && dir[1:3] == ":\\", "unsupported_workspace")
-	return dir
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0)
+	if err != nil || n == 0 || int(n) >= len(buf) {
+		return "", err
+	}
+	return strings.TrimPrefix(windows.UTF16ToString(buf[:n]), "\\\\?\\"), nil
+}
+
+// Look only for native executables. A relative PATH entry or a junction
+// into the workspace must not select the program used for self-check.
+func findCodex(work string) string {
+	candidate := func(dir string) (string, os.FileInfo) {
+		if !localDOSPath(dir) || within(work, dir) {
+			return "", nil
+		}
+		path := filepath.Join(dir, "codex.exe")
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return "", nil
+		}
+		real, err := finalPath(path)
+		if err != nil || !localDOSPath(real) || within(work, real) || !strings.EqualFold(filepath.Ext(real), ".exe") {
+			return "", nil
+		}
+		return real, info
+	}
+	home, _ := os.UserHomeDir()
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	if filepath.IsAbs(home) {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
+	}
+	for _, dir := range dirs {
+		if path, _ := candidate(dir); path != "" {
+			return path
+		}
+	}
+	local := os.Getenv("LOCALAPPDATA")
+	if local == "" {
+		local = filepath.Join(home, "AppData", "Local")
+	}
+	if !localDOSPath(local) {
+		return ""
+	}
+	bin := filepath.Join(local, "OpenAI", "Codex", "bin")
+	if within(work, bin) {
+		return ""
+	}
+	entries, err := os.ReadDir(bin)
+	if err != nil {
+		return ""
+	}
+	// Desktop uses opaque build directories. Prefer the newest executable,
+	// not the lexicographically largest directory name.
+	var best string
+	var newest os.FileInfo
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path, info := candidate(filepath.Join(bin, entry.Name()))
+		if info != nil && within(bin, path) && (newest == nil || info.ModTime().After(newest.ModTime())) {
+			best, newest = path, info
+		}
+	}
+	return best
 }
 
 func checkOwner(path string) *windows.SID {
