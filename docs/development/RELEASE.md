@@ -2,6 +2,20 @@
 
 本页描述本地候选包的制作与验收。发布、打标签和推送需要另行安排。
 
+## 0.2.2 本地候选版本
+
+以下仅描述 0.2.2 本地候选包的准备与验收范围；尚未发布、打标签或完成目标平台验收，未验证前不要声明正式支持。
+
+- 开发任务证据补全（Dogfood 03）：详情中的 `execution_summary` 仅在按 `task_id` 或 `request_id` 查询时返回，汇总原生 `fileChange` 事件数及 `develop` + `workspace-write` 任务中 Shell 批次检测到的变更文件数；`first_write_seconds` 也可由检测到变更的 Shell 命令更新。字段语义、检测上限、重叠跳过、隐私及“首次观察而非精确写入时间”的约束见[用户指南](../user/PLUGIN.md#如何解读执行证据)。
+- 版本对齐：`plugin/plugin.json`、`cmd/relayfinch/mcp.go` 的 `pluginVersion`、MCP/App Server 握手、探测与自检返回及安装指南缓存路径应为 `0.2.2`。`build_plugin.py` 的 `target_cache` 将含 `0.2.2` 的命令路径写入 `.mcp.json`，并将 `version=0.2.2` 写入 `.codex-plugin/plugin.json`（不是缓存路径）；`test_plugin.py` 接收尚未做缓存定位的可移植市场目录并准备隔离安装，核验安装与探测版本，以及委派包的 `relayfinch_self_check`。升级后先运行探测，已有许可显示 `self_check=stale`，不会自动续授。
+- 本地候选验收前运行[聚焦离线测试](TESTING.md#插件与命令行测试)和下方手动步骤；完整回归、目标平台构建与打包由控制器执行。未完成前仅保留为本地候选。
+
+手动验收（目标平台；仅使用临时 `CODEX_HOME`、合成凭证和本机回环服务）：
+
+1. 在临时 `CODEX_HOME` 和全新市场目录分别构建默认包与 `--dispatch` 委派包；核对 `target_cache` 后 `.mcp.json` 的命令路径含 `0.2.2`，`.codex-plugin/plugin.json` 的 `version` 为 `0.2.2`（该文件不存缓存路径）。运行 `test_plugin.py` 时传入缓存定位前的可移植市场目录，由其准备隔离安装；确认默认包 2 个工具、委派包 7 个工具且 `relayfinch_self_check` 仅在委派包，安装/探测/自检版本一致且未授权时不自动授权。
+2. 在临时 Home 的未授权临时项目中调用 `relayfinch_probe`，确认无 `project_permission`、`dispatch_enabled=false`；授权 `workspace-write` 并以 `develop` 模板运行含 Shell 写入和原生文件变更的合成任务，仅使用合成凭证和本机回环服务；按 `task_id` 查询确认 `execution_summary` 与 `first_write_seconds` 存在，列表查询不含详情字段。
+3. 在临时环境升级或替换已授权程序，确认探测返回 `self_check=stale`、派发被拒绝且未自动续授；重新执行授权命令并再次探测后才恢复。核对写入检测证据未保存工作区文件路径、命令正文、原始输出或补丁内容。
+
 ## 0.2.1 本地候选版本
 
 - 查询包保持两个工具。委派包新增无参数的 `relayfinch_self_check`。验收时在未授权、无凭证的临时项目中调用，检查两个模板均通过且未生成正式账本。

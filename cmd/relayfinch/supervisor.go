@@ -149,6 +149,7 @@ func (t *task) watch(r *rpc, start int) {
 	var interrupt int64
 	beat := now()
 	fingerprintKey := []byte(uid())
+	writeTracker := newWorkspaceWriteTracker(t.Template, t.Permission, workspace)
 	for {
 		select {
 		case m := <-r.messages:
@@ -180,8 +181,15 @@ func (t *task) watch(r *rpc, start int) {
 			case "turn/started":
 				t.started(sub(p, "turn"))
 			case "item/started":
-				switch str(sub(p, "item"), "type") {
-				case "commandExecution", "fileChange", "mcpToolCall":
+				it := sub(p, "item")
+				switch str(it, "type") {
+				case "commandExecution":
+					writeTracker.commandStarted(it)
+					t.activity("tool")
+				case "fileChange":
+					writeTracker.nativeChangeStarted()
+					t.activity("tool")
+				case "mcpToolCall":
 					t.activity("tool")
 				case "reasoning":
 					t.activity("reasoning")
@@ -194,8 +202,13 @@ func (t *task) watch(r *rpc, start int) {
 				switch it["type"] {
 				case "agentMessage":
 					output = str(it, "text")
-				case "commandExecution", "fileChange":
+				case "fileChange":
+					writeTracker.nativeChangeCompleted()
 					t.recordEvidence(it, now(), fingerprintKey)
+					t.save(false)
+				case "commandExecution":
+					changes := writeTracker.commandCompleted(it)
+					t.recordEvidenceWithFileChanges(it, now(), fingerprintKey, changes)
 					t.save(false)
 				}
 			case "thread/tokenUsage/updated":

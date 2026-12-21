@@ -25,6 +25,14 @@ python -I scripts/ci.py test ../codex-ci.tgz
 
 可运行 `go test -count=1 -run "TestMCPToolSetsAndSelfCheckSchema|TestSelfCheck" ./cmd/relayfinch` 单独检查输入限制、身份拒绝时无子进程启动、并发互斥、取消与超时回收、临时目录清理和异常报告处理。这些用例使用辅助进程模拟 CLI。
 
+Dogfood 03 的写入检测和执行汇总可单独离线验证，不需要模型或外部服务：
+
+```powershell
+go test -count=1 -run "^(TestWorkspaceWriteTracker.*|TestWorkspaceSnapshotBoundsAndLinks|TestExecutionSummaryAggregatesShellFileChanges|TestFirstWriteTimestampFromCommandChanges)$" ./cmd/relayfinch
+```
+
+该命令覆盖原生事件与并发 Shell 批次计数、作用域限制、快照上限与符号链接跳过、`execution_summary` 聚合、首次观察时间，以及不保留原始命令。完整回归与打包由控制器执行。
+
 运行 `go test -count=1 -run "TestWrapUp|TestProgressEvidence|TestMCPOfflineBoundary" ./cmd/relayfinch` 检查开发模板与收尾机制。回环测试核对真实请求中的 `max` 和 `low`、模板提示和 30 分钟截止时间。用临时配置缩短硬超时，验证仅一次请求、到期中断且不生成成功交付。阶段测试使用模拟发送函数验证两个阈值、去重、原回合绑定及撤权、暂停和预算拒绝。证据测试检查脱敏、任务间指纹隔离、缺失用量和首次文件变更时间。
 
 ```powershell
@@ -32,9 +40,9 @@ $env:RELAYFINCH_LIVE_A12 = ''
 $env:RELAYFINCH_STRESS = ''
 go vet ./cmd/relayfinch
 go test -count=1 -timeout 7m ./cmd/relayfinch
-python -I build_plugin.py windows dist/preview-021
-python -I test_plugin.py dist/preview-021
-python -I test_plugin.py dist/preview-021 --approval --check-consent
+python -I build_plugin.py windows dist/preview-022
+python -I test_plugin.py dist/preview-022
+python -I test_plugin.py dist/preview-022 --approval --check-consent
 ```
 
 ### Linux 原生测试

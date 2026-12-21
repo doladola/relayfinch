@@ -22,7 +22,7 @@
 
 ```powershell
 $targetHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$market = Join-Path $HOME 'relayfinch-local-0.2.1'
+$market = Join-Path $HOME 'relayfinch-local-0.2.2'
 ```
 
 从源码构建时运行
@@ -41,7 +41,7 @@ python -I build_plugin.py prepare $market --cache-home $targetHome
 
 ```sh
 targetHome="${CODEX_HOME:-$HOME/.codex}"
-market="$HOME/relayfinch-local-0.2.1"
+market="$HOME/relayfinch-local-0.2.2"
 ```
 
 从源码构建时运行
@@ -85,19 +85,36 @@ codex plugin add relayfinch@relayfinch-local
 
 ### 如何解读执行证据
 
-按任务编号查询详情时，可用下列字段复盘。旧任务和上游未提供的数据可能缺少部分字段。
+按 `task_id` 或 `request_id` 查询详情时，才返回 `execution_summary`、`first_write_seconds`、`wrap_up_stage` 和 `evidence`；列表查询不返回这些详情字段。旧任务和上游未提供的数据可能缺少部分字段。
+
+`execution_summary` 仅在详情中提供：
+
+| 字段 | 语义 |
+|---|---|
+| `commands` | `commandExecution` 证据条数 |
+| `succeeded` | 状态为 `completed` 且已知退出码为 0 的命令数 |
+| `failed` | 状态为 `failed` 或已知退出码非 0 的命令数；退出码未知且未失败的命令不计入成功或失败 |
+| `file_changes` | 原生 `fileChange` 事件数与 Shell 批次检测到的变更文件数之和 |
+
+Shell 变更检测只对 `develop` 且权限为 `workspace-write` 的任务生效。监督进程在命令批次开始和结束时，在内存中有界遍历工作区并比较普通文件的相对路径、大小和修改时间，按新增、删除或变化的文件数计数；不比较文件内容。
+
+- 原生 `fileChange` 每个事件计 1，表示事件数而非事件包含的文件数。并发 Shell 命令共享一个批次，在最后一条活动命令完成时汇总变更文件数，并记到该命令的证据上。
+- Shell 批次与原生 `fileChange` 重叠、命令完成事件缺失或错配，或任一次快照失败时，跳过该批 Shell 计数；原生事件仍单独计数。`explore` 或只读任务不做 Shell 检测。
+- 快照最多 4096 项、深度 64、耗时预算 100 毫秒；跳过 `.git`、`.relayfinch-tmp-*`、符号链接及常见大目录（如 `node_modules`、`vendor`、`dist`、`build`、`target`、`.cache`）。超出限制、读取失败、批次外变化，以及大小和修改时间均未变化的内容修改可能漏计。
+
+`first_write_seconds` 是任务创建到监督进程首次观察到变更证据的秒数，不是实际写入发生时间。原生事件以完成的 `fileChange` 计；Shell 以检测到变更的命令完成时计，命令失败但已检测到变更也会记录。未检测到的变更不会触发该值，并发批次记到批次结束时。
 
 | 字段 | 读法 |
 |---|---|
-| `first_write_seconds` | 从任务创建到首次成功的文件变更事件。Shell 内直接写入可能没有此事件 |
 | `wrap_up_stage` | 已处理的提醒阶段，1 为收尾，2 为立即交付。安全检查可能阻止发送，阶段值不表示模型已收到 |
 | `evidence[].elapsed_seconds` / `elapsed_ms` | 事件完成时距任务创建的秒数 / 上游报告的单条命令耗时（毫秒） |
+| `evidence[].file_changes` | 该条 Shell 命令批次检测到的变更文件数；为 0 或跳过时省略 |
 | `command_kind` / `error_class` | 命令类别和失败线索，属于启发式判断，需结合退出码核对 |
 | `command_fingerprint` | 同一任务连续连接内可对比相同命令，重连后可能变化 |
 | `output_bytes` | 上游返回的汇总输出字节数，可能已截断 |
 | `usage_at_event` | 该事件发生时最近一次已知累计 token 数，可能滞后，不可逐项相加 |
 
-新增证据不保存命令正文、原始输出或补丁内容。任务摘要和模型可读取的项目内容仍需按授权范围管理。
+Shell 快照只存在于监督进程内存，不写入账本；写入检测证据只保存脱敏的命令指纹、类别、耗时和文件数等字段，不保存工作区路径、文件内容、修改时间、命令正文、原始输出或补丁内容。任务摘要和模型可读取的项目内容仍需按授权范围管理。
 
 ### 在授权前检查 Worker 沙箱
 
@@ -117,19 +134,19 @@ codex plugin add relayfinch@relayfinch-local
 
 **授权后，Codex 可以在许可范围内将任务交给 OpenCode Go 的 `deepseek-v4.1-flash`。** 任务说明、模型读取的工作区内容和命令结果都可能外发。只读任务也会消耗额度，写入限制无法隔离所有读取。无法隔离敏感资料时，请勿授权。
 
-请在终端切换到要授权的项目根目录。下列路径适用于 0.2.1。请沿用准备市场时的终端，或先将 `targetHome` 设为实际的 Codex 配置目录。
+请在终端切换到要授权的项目根目录。下列路径适用于 0.2.2。请沿用准备市场时的终端，或先将 `targetHome` 设为实际的 Codex 配置目录。
 
 **Windows**
 
 ```powershell
-$relayfinch = Join-Path $targetHome 'plugins/cache/relayfinch-local/relayfinch/0.2.1/bin/relayfinch.exe'
+$relayfinch = Join-Path $targetHome 'plugins/cache/relayfinch-local/relayfinch/0.2.2/bin/relayfinch.exe'
 & $relayfinch self-check
 ```
 
 **Linux**
 
 ```sh
-relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.1/bin/relayfinch"
+relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.2/bin/relayfinch"
 "$relayfinch" self-check
 ```
 
@@ -144,7 +161,7 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.1/bin/rela
 
 再次调用 `relayfinch_probe`，确认 `project_permission` 与选择一致、`self_check=passed` 且 `dispatch_enabled=true`。现在可以[试一次只读探索](GUIDE.md#从查询到修改)。
 
-许可绑定主机、系统用户、实际目录、供应商、模型和数据范围。同目录的新会话可以沿用许可。更换工作树、更新 CLI、插件或资源配置后，请重新核对。
+许可绑定主机、系统用户、实际目录、供应商、模型和数据范围。同目录的新会话可以沿用许可。更换工作树、更新 CLI、插件或资源配置后，请重新核对。升级到 0.2.2 后，版本或程序变化会使既有许可显示 `self_check=stale` 并阻止派发，不会自动续授；请重新调用 `relayfinch_probe`，并按需再次运行授权命令。
 
 要撤销许可，在原目录执行 `& $relayfinch project-revoke` 或 `"$relayfinch" project-revoke`。撤销只阻止后续派发。要停止运行中的任务，请另行请求中断。
 

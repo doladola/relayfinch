@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const pluginVersion = "0.2.1"
+const pluginVersion = "0.2.2"
 
 type identity struct{ host, uid, dir string }
 
@@ -202,11 +202,30 @@ func executionSummary(evidence []obj) obj {
 			if e["status"] == "failed" || (known && exit != 0) {
 				failed++
 			}
+			fileChanges += evidenceFileChanges(e)
 		case "fileChange":
 			fileChanges++
 		}
 	}
 	return obj{"commands": commands, "succeeded": succeeded, "failed": failed, "file_changes": fileChanges}
+}
+
+func evidenceFileChanges(e obj) int {
+	switch n := e["file_changes"].(type) {
+	case int:
+		if n > 0 {
+			return n
+		}
+	case int64:
+		if n > 0 && n <= 1<<30 {
+			return int(n)
+		}
+	case float64:
+		if n >= 1 && n <= 1<<30 && n == float64(int(n)) {
+			return int(n)
+		}
+	}
+	return 0
 }
 
 func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj, error) {
