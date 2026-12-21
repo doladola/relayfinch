@@ -26,6 +26,12 @@
 
 两种包均通过禁用、重装、卸载与原有测试数据保留检查。复测步骤见[测试指南](TESTING.md#linux-原生测试)。本次未覆盖独立 Linux 主机、远端 SSH 断线、生产 Hook、付费服务或扩展压力测试。
 
+## 本地候选包验收
+
+2026-12-21，使用工作区中的[打包脚本](../../scripts/package_release.py)从提交 `a3ad015` 导出 0.2.0 发行输入。在 Windows amd64 和 WSL2 Ubuntu 24.04 amd64 上分别运行离线测试。Go 回归耗时 116.839 秒和 60.531 秒。四个归档均通过 SHA-256、文件清单和文档相对链接复核，Linux 归档保留执行位。
+
+解压后独立 CLI 的 doctor、self-check 通过。插件使用包内脚本准备默认和委派市场，安装、查询、拒绝派发、临时授权与撤销、重装和卸载均通过。未测试兼容旧包的升级回退，未签名或发布。本次本地验收不覆盖 GitHub Actions 的产物上传。
+
 ## 回归用例索引
 
 在 [cmd/relayfinch](../../cmd/relayfinch/) 中搜索用例名。有关联的用例可用 `go test -count=1 -run 'TestLostAck|TestResume' ./cmd/relayfinch` 单独复测。

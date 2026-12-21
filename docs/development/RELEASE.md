@@ -10,20 +10,23 @@
 
 ## 2. 制作候选包
 
-在仓库根目录使用新的输出路径。示例为 PowerShell 7。
+在 Windows amd64 和 Linux amd64 上分别从仓库根目录运行[离线 CI 入口](TESTING.md#自动化离线回归)。两个平台使用各自的 Codex 压缩包和新的输出目录。Linux 使用 `python3`。如果已准备好相同依赖，直接运行第二条命令。
 
 ```powershell
-./build.ps1
-python -I build_plugin.py windows dist/plugin-windows/market
-python -I build_plugin.py linux dist/plugin-linux/market
+python -I scripts/ci.py prepare ../codex-ci.tgz
+python -I scripts/ci.py test ../codex-ci.tgz --output dist/verified
 ```
 
 | 发行物 | 应包含 | 检查方式 |
 | --- | --- | --- |
-| 独立 CLI | dist 下对应平台完整的 relayfinch 目录、许可和说明 | 解压到新目录，验证执行权限、资源相对路径和 doctor |
+| 独立 CLI | 完整的 relayfinch 目录、许可和说明 | 解压到新目录，验证执行权限、资源相对路径、doctor 和 self-check |
 | 插件 | 对应平台的 market 目录、根目录 build_plugin.py、使用说明与许可 | 保留 market/.agents 等隐藏文件。在目标主机按安装指南执行 prepare，验证默认包和可选委派包 |
 
-只分发未绑定主机的模板。不要打包用户缓存、生成的个人绝对路径、密钥、账本、实验目录或整个 dist。脚本不会自动完成压缩、签名或上传。打包说明时保留用户手册间的相对链接。
+[打包脚本](../../scripts/package_release.py) 由测试入口在隔离环境调用。它从 Git HEAD 导出源码、插件、Skill、手册和许可，拒绝这些输入与提交不一致的情况。Windows 生成 ZIP，Linux 生成 tar.gz。每个平台的两个包共享相同的原生程序，分别包含 BUILD.json、README.md、LICENSE 和 THIRD_PARTY_NOTICES.txt。后者收集 Go 标准库及链接模块根目录的许可与声明，正式发布前仍需人工核对再分发要求。
+
+仅在两个包都通过解压验收后保存归档和同目录的 SHA256SUMS。Linux 上运行 `sha256sum -c SHA256SUMS`，Windows 上用 `Get-FileHash -Algorithm SHA256` 核对单个文件。校验和不能代替签名。不要混合覆盖不同平台的校验文件。
+
+拉取请求执行构建和验收，不上传产物。推送到 main 或手动运行后，通过的作业在 GitHub Actions 保存候选包 7 天。工作流不打标签、不签名、不创建 Release，也不上传到插件市场。独立的 `build.ps1` 和 `build_plugin.py` 仍可用于开发构建。
 
 ## 3. 在目标平台验收
 

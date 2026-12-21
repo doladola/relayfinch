@@ -63,7 +63,7 @@ def use_runner_owner():
         kernel.CloseHandle(token)
 
 
-def test(archive, home):
+def test(archive, home, output):
     with archive.open("rb") as stream:
         verify(stream)
         with tarfile.open(fileobj=stream, mode="r:gz") as package:
@@ -105,19 +105,14 @@ def test(archive, home):
         raise SystemExit("Run gofmt on:\n" + unformatted.decode())
     run("go", "vet", "./...")
     run("go", "test", "-count=1", "-timeout=7m", "-skip=^TestA12$", "./...")
-    market = home / "market"
-    run(sys.executable, "-I", "build_plugin.py", "windows" if windows else "linux", market)
-    plugin = (sys.executable, "-I", "test_plugin.py", market)
-    if not windows:
-        run(*plugin, "--linux-stdio")
-    run(*plugin)
-    run(*plugin, "--approval", "--check-consent")
+    run(sys.executable, "-I", "scripts/package_release.py", output or home / "verified")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=["prepare", "test"])
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--output", type=Path, help="New directory for verified native packages")
     args = parser.parse_args()
     if args.phase == "prepare":
         prepare(args.archive)
@@ -132,6 +127,6 @@ if __name__ == "__main__":
         else:
             home.mkdir(mode=0o700)
         try:
-            test(args.archive, home)
+            test(args.archive, home, args.output.resolve() if args.output else None)
         finally:
             shutil.rmtree(home)

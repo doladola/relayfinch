@@ -35,7 +35,16 @@ jobs:
           python-version: '3.12'
       - name: Prepare public dependencies
         run: python -I scripts/ci.py prepare "${{ runner.temp }}/codex.tgz"
-      - name: Run offline Go and native plugin tests
-        run: python -I scripts/ci.py test "${{ runner.temp }}/codex.tgz"
+      - name: Run offline regression and verify extracted packages
+        run: python -I scripts/ci.py test "${{ runner.temp }}/codex.tgz" --output dist/verified
       - name: Check module manifests
         run: git diff --exit-code -- go.mod go.sum
+      - name: Retain verified candidates
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: relayfinch-${{ matrix.os }}-${{ github.sha }}
+          path: dist/verified/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

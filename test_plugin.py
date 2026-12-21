@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import queue
-import runpy
+import sys
 import shutil
 import sqlite3
 import subprocess
@@ -131,14 +131,20 @@ class Fixture(BaseHTTPRequestHandler):
             self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
 
 
-def exercise(base, market, fixture, portable, approval, previous, check_consent):
+def exercise(base, market, fixture, portable, approval, previous, check_consent, packaged):
     home = base / "codex home"
     home.mkdir()
     (base / ".git").mkdir()
     if not portable:
-        market = shutil.copytree(market, base / "local market")
-        target_cache = runpy.run_path(str(Path(__file__).with_name("build_plugin.py")))["target_cache"]
-        target_cache(market / "plugins/relayfinch", home, approval)
+        source, market = market, base / "local market"
+        builder = source.parent / "build_plugin.py"
+        if packaged:
+            # Exercise the same portable prepare command the user runs.
+            args = [builder, "prepare", market, "--cache-home", home]
+        else:
+            args = [Path(__file__).with_name("build_plugin.py"), "prepare", market,
+                    "--source", source, "--cache-home", home]
+        subprocess.run([sys.executable, "-I", *args, *(["--dispatch"] if approval else [])], check=True)
     (home / "config.toml").write_text(CONFIG.format(port=fixture.server_port), encoding="utf8")
     env = {k: v for k, v in os.environ.items() if k.upper() in
            "SYSTEMROOT PATH USERNAME WINDIR PATHEXT COMSPEC TEMP TMP PROGRAMFILES PROGRAMDATA LANG".split()}
@@ -416,6 +422,7 @@ def linux_stdio(base, market):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("market", type=Path)
+    parser.add_argument("--packaged", action="store_true", help="Run prepare from the trusted extracted package")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--portable", action="store_true")
     mode.add_argument("--linux-stdio", action="store_true")
@@ -436,6 +443,6 @@ if __name__ == "__main__":
             fixture.decline = False
             threading.Thread(target=fixture.serve_forever, daemon=True).start()
             try:
-                exercise(Path(tmp), market, fixture, args.portable, args.approval, args.previous, args.check_consent)
+                exercise(Path(tmp), market, fixture, args.portable, args.approval, args.previous, args.check_consent, args.packaged)
             finally:
                 fixture.shutdown()
