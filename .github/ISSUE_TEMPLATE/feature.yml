@@ -1,0 +1,31 @@
+name: 功能
+description: 描述目标用户、场景与预期行为
+title: "[功能] "
+body:
+  - type: markdown
+    attributes:
+      value: 请勿提交密钥、私有配置、原始账本或会话日志。
+  - type: textarea
+    attributes:
+      label: 背景与目标
+      description: 描述目标用户、场景与预期行为
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 改动范围与非目标
+      description: 列出需要改动和保持不变的部分
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 验收标准与测试要求
+      description: 逐项说明如何验证结果及回归风险
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 关联与依赖
+      description: 填写相关 Issue 编号
+    validations:
+      required: false
