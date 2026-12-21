@@ -33,6 +33,9 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
+      - name: Test issue workflow with local Git repositories
+        shell: pwsh
+        run: ./scripts/test-issue.ps1
       - name: Prepare public dependencies
         run: python -I scripts/ci.py prepare "${{ runner.temp }}/codex.tgz"
       - name: Run offline regression and verify extracted packages

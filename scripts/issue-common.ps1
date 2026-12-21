@@ -1,0 +1,35 @@
+$ErrorActionPreference = 'Stop'
+function Invoke-Checked {
+    $program, $parameters = $args
+    & $program @parameters
+    if ($LASTEXITCODE -ne 0) { throw "$program failed ($LASTEXITCODE)" }
+}
+
+function Get-IssueBranch {
+    $branches = @(Invoke-Checked git branch --format='%(refname:short)' --list "feat/$Issue-*" "fix/$Issue-*" "refactor/$Issue-*")
+    if ($branches.Count -ne 1) { throw "Expected one local branch for #$Issue" }
+    $branches[0]
+}
+
+function Assert-OpenIssue {
+    $record = Invoke-Checked gh api "repos/$repo/issues/$Issue" | ConvertFrom-Json
+    if ($record.pull_request -or $record.state -ne 'open') { throw "Expected open issue #$Issue" }
+    $record.title
+}
+
+function Assert-CleanTree($path) {
+    if (Invoke-Checked git -C $path status --porcelain --untracked-files=all) {
+        throw "Uncommitted changes in $path"
+    }
+}
+
+$remote = Invoke-Checked git remote get-url origin
+if ($remote -notmatch '^(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?$') {
+    throw 'Expected a GitHub origin'
+}
+$repo = $Matches[1]
+if ((Invoke-Checked git remote get-url --push --all origin) -cne $remote) {
+    throw 'Check origin push URLs'
+}
+$mainTree = ((Invoke-Checked git -c core.quotePath=false worktree list --porcelain)[0] -replace '^worktree ', '')
+$tree = Join-Path (Split-Path $mainTree) "RelayFinch-worktrees/RelayFinch-$Issue"
