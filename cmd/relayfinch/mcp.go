@@ -189,6 +189,26 @@ func readSnapshot(ctx context.Context, dir, scope string) (obj, error) {
 	return scopedSnapshot(ctx, dir, scope, statusInput{})
 }
 
+func executionSummary(evidence []obj) obj {
+	commands, succeeded, failed, fileChanges := 0, 0, 0, 0
+	for _, e := range evidence {
+		switch e["type"] {
+		case "commandExecution":
+			commands++
+			exit, known := e["exit"].(float64)
+			if e["status"] == "completed" && known && exit == 0 {
+				succeeded++
+			}
+			if e["status"] == "failed" || (known && exit != 0) {
+				failed++
+			}
+		case "fileChange":
+			fileChanges++
+		}
+	}
+	return obj{"commands": commands, "succeeded": succeeded, "failed": failed, "file_changes": fileChanges}
+}
+
 func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj, error) {
 	if in.Task != "" && in.Request != "" || len(in.Task) > 128 || len(in.Request) > 128 {
 		return nil, errors.New("invalid_selector")
@@ -242,6 +262,7 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 			row["untrusted_summary"] = t.Summary
 			row["usage"] = t.Usage
 			row["evidence"] = t.Evidence
+			row["execution_summary"] = executionSummary(t.Evidence)
 			if t.FirstWriteSeconds != nil {
 				row["first_write_seconds"] = *t.FirstWriteSeconds
 			}

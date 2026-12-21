@@ -97,3 +97,62 @@ func TestMCPReadLegacy(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPExecutionSummary(t *testing.T) {
+	usageTestDB(t)
+	testScope := scope
+	events := []obj{
+		{"type": "commandExecution", "status": "completed", "exit": float64(0)},
+		{"type": "commandExecution", "status": "failed", "exit": float64(1)},
+		{"type": "commandExecution", "status": "completed", "exit": float64(2)},
+		{"type": "commandExecution", "status": "failed"},
+		{"type": "commandExecution", "status": "completed"},
+		{"type": "commandExecution", "status": "unknown", "exit": float64(0)},
+		{"type": "commandExecution", "status": "failed", "exit": float64(0)},
+		{"type": "fileChange", "status": "completed"},
+		{"type": "fileChange", "status": "failed"},
+		{"type": "mcpToolCall", "status": "failed", "exit": float64(1)},
+	}
+	zeros := obj{"commands": 0, "succeeded": 0, "failed": 0, "file_changes": 0}
+	cases := []struct {
+		id, request string
+		evidence    []obj
+		want        obj
+	}{
+		{"detail", "req-detail", events, obj{"commands": 7, "succeeded": 1, "failed": 4, "file_changes": 2}},
+		{"nil-evidence", "req-nil", nil, zeros},
+		{"legacy-evidence", "req-legacy", []obj{{"status": "completed", "exit": float64(0)}, {"type": "mcpToolCall", "status": "failed"}}, zeros},
+	}
+	for _, c := range cases {
+		x := task{ID: c.id, Request: c.request, State: "running", Evidence: c.evidence}
+		must(db.Exec("INSERT INTO tasks(id,scope,request,active,data) VALUES(?,?,?,0,?)", x.ID, testScope, x.Request, encode(x)))
+	}
+	list := must(scopedSnapshot(t.Context(), root, testScope, statusInput{}))["tasks"].([]obj)
+	if len(list) != len(cases) {
+		t.Fatalf("list rows = %d, want %d", len(list), len(cases))
+	}
+	for _, row := range list {
+		if _, ok := row["execution_summary"]; ok {
+			t.Fatalf("list row exposed execution_summary: %v", row["task_id"])
+		}
+	}
+	for _, c := range cases {
+		for _, in := range []statusInput{{Task: c.id}, {Request: c.request}} {
+			rows := must(scopedSnapshot(t.Context(), root, testScope, in))["tasks"].([]obj)
+			if len(rows) != 1 {
+				t.Fatalf("%s detail rows = %d", c.id, len(rows))
+			}
+			row := rows[0]
+			summary, ok := row["execution_summary"].(obj)
+			if !ok || len(summary) != 4 || encode(summary) != encode(c.want) {
+				t.Fatalf("%s summary = %#v, want %#v", c.id, row["execution_summary"], c.want)
+			}
+			if encode(row["evidence"]) != encode(c.evidence) {
+				t.Fatalf("%s evidence changed", c.id)
+			}
+		}
+	}
+	if rows := must(scopedSnapshot(t.Context(), root, "other-scope", statusInput{Task: "detail"}))["tasks"].([]obj); len(rows) != 0 {
+		t.Fatal("cross-scope detail")
+	}
+}
