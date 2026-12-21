@@ -41,11 +41,13 @@ RelayFinch 在独立的 Codex 会话中执行后台任务。每个任务有自�
 | --- | --- |
 | 检查执行主机、目录和项目权限 | `relayfinch_probe` |
 | 查看当前会话的任务，最多 50 条 | `relayfinch_status`，仅查未读时设 `unread_only=true` |
-| 查一条记录 | `relayfinch_status`，提供 `task_id` 或 `request_id` 其中一个 |
+| 查一条记录 | `relayfinch_status`，提供 `task_id` 或 `request_id` 其中一个；常规进度可加 `compact=true` |
 | 新建任务 | `relayfinch_run`，提供 `template`、`prompt` 和唯一的 `request_id` |
 | 继续修改 | `relayfinch_send`，提供最新的 `parent_task`、新的 `request_id` 和修正要求 |
 | 记录评审并确认事件 | `relayfinch_review`，提供 `task_id`、`event_id` 和 `result`（`pass`、`fail` 或 `takeover`） |
 | 请求停止任务 | `relayfinch_interrupt`，指定 `task_id`，随后查询是否已停止 |
+
+按 `task_id` 或 `request_id` 查询详情时，默认返回完整 `evidence`。仅查看常规进度时可设 `compact=true`，此时只省略 `evidence`，其他字段保持不变。诊断和验收必须使用完整详情（省略 `compact` 或设为 `false`）。列表查询不受 `compact` 影响。
 
 中断不会撤销已经写入的文件，也不能收回已发送的数据。
 

@@ -57,6 +57,7 @@ type statusInput struct {
 	Task    string `json:"task_id,omitempty"`
 	Request string `json:"request_id,omitempty"`
 	Unread  bool   `json:"unread_only,omitempty"`
+	Compact bool   `json:"compact,omitempty"`
 }
 
 func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in statusInput) (result *mcp.CallToolResult, output any, err error) {
@@ -125,7 +126,7 @@ func (c *connection) readServer() *mcp.Server {
 	mcp.AddTool(s, tool("relayfinch_probe", "Inspect execution host, workspace, dispatch readiness and scope."), func(ctx context.Context, r *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		return c.call(ctx, r, statusInput{})
 	})
-	mcp.AddTool(s, tool("relayfinch_status", "Read up to 50 tasks, filter unread, or look up one task_id or request_id with untrusted summary and execution evidence."), c.call)
+	mcp.AddTool(s, tool("relayfinch_status", "Read up to 50 tasks, filter unread, or look up one task_id or request_id with untrusted summary and execution evidence; compact=true omits evidence from individual detail."), c.call)
 	return s
 }
 
@@ -280,7 +281,9 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 			row["delivery"] = t.Delivery
 			row["untrusted_summary"] = t.Summary
 			row["usage"] = t.Usage
-			row["evidence"] = t.Evidence
+			if !in.Compact {
+				row["evidence"] = t.Evidence
+			}
 			row["execution_summary"] = executionSummary(t.Evidence)
 			if t.FirstWriteSeconds != nil {
 				row["first_write_seconds"] = *t.FirstWriteSeconds

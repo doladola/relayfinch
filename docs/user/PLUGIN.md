@@ -75,6 +75,8 @@ codex plugin add relayfinch@relayfinch-local
 
 使用 `relayfinch_status` 按 `task_id` 或 `request_id` 查询详情时，`untrusted_summary` 返回新交付的完整摘要。旧账本中已截短的摘要不会自动补全。摘要来自模型，评审前请核对实际改动与执行证据。
 
+详情查询默认返回完整 `evidence`。仅查看常规进度时可设 `compact=true`，此时只省略 `evidence`，不截短 `untrusted_summary`、`usage`、`execution_summary`、时间戳或事件字段。诊断、评审和验收必须使用完整详情（省略 `compact` 或设为 `false`）。列表查询不受 `compact` 影响。
+
 ### 开发任务的时间和用量
 
 从 0.2.1 起，`develop` 默认使用 `max` 推理等级，`explore` 保持 `low`。高推理等级可能增加用量和等待时间。派发前请说明已确定的设计、允许修改的文件、验收命令和禁止操作。开发模板建议尽量在两分钟、八条探索命令内开始安全修改，避免重复读取，遇到两次同类失败后换方法或报告阻塞。这些是模型指引，程序不会按命令数强制终止。
