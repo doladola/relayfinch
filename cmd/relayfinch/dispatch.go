@@ -109,6 +109,7 @@ func (c *connection) addDispatch(s *mcp.Server) {
 	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. Uses external model quota.", true)
 	addOperation[reviewInput](s, c, "review", "Record pass, fail or takeover and acknowledge the matching event atomically.", false)
 	addOperation[stopInput](s, c, "interrupt", "Request interruption of one running task in this conversation.", false)
+	c.addSelfCheck(s)
 }
 
 func pluginOperation(cmd string) {

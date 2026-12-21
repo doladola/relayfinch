@@ -129,7 +129,7 @@ func (r *rpc) deny(m obj) {
 	}
 }
 func (r *rpc) init() {
-	r.request("initialize", obj{"clientInfo": obj{"name": "relayfinch", "version": "0.1.0"}, "capabilities": obj{"experimentalApi": true}})
+	r.request("initialize", obj{"clientInfo": obj{"name": "relayfinch", "version": pluginVersion}, "capabilities": obj{"experimentalApi": true}})
 	r.write(obj{"method": "initialized", "params": obj{}})
 }
 func toolPath() string {

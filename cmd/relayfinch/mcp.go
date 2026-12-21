@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const pluginVersion = "0.2.0"
+const pluginVersion = "0.2.1"
 
 type identity struct{ host, uid, dir string }
 
@@ -242,6 +242,12 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 			row["untrusted_summary"] = t.Summary
 			row["usage"] = t.Usage
 			row["evidence"] = t.Evidence
+			if t.FirstWriteSeconds != nil {
+				row["first_write_seconds"] = *t.FirstWriteSeconds
+			}
+			if t.WrapUpStage != 0 {
+				row["wrap_up_stage"] = t.WrapUpStage
+			}
 			if t.Created > 0 && t.Finished >= t.Created {
 				row["duration_seconds"] = t.Finished - t.Created
 			}

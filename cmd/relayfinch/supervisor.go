@@ -148,6 +148,7 @@ func (t *task) watch(r *rpc, start int) {
 	var output string
 	var interrupt int64
 	beat := now()
+	fingerprintKey := []byte(uid())
 	for {
 		select {
 		case m := <-r.messages:
@@ -194,7 +195,7 @@ func (t *task) watch(r *rpc, start int) {
 				case "agentMessage":
 					output = str(it, "text")
 				case "commandExecution", "fileChange":
-					t.Evidence = append(t.Evidence, obj{"id": it["id"], "type": it["type"], "status": it["status"], "exit": it["exitCode"]})
+					t.recordEvidence(it, now(), fingerprintKey)
 					t.save(false)
 				}
 			case "thread/tokenUsage/updated":
@@ -248,7 +249,10 @@ func (t *task) watch(r *rpc, start int) {
 				r.call("turn/interrupt", obj{"threadId": t.Thread, "turnId": t.Turn})
 				interrupt = now() + int64(cfg.Grace)
 			}
-			if action == "steer" {
+			if action == "" && interrupt == 0 && start != -1 {
+				t.autoWrapUp(r.call)
+			}
+			if action == "steer" && interrupt == 0 {
 				r.call("turn/steer", obj{"threadId": t.Thread, "expectedTurnId": t.Turn, "input": []obj{{"type": "text", "text": body}}})
 			}
 		}

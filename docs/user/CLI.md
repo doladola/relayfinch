@@ -59,6 +59,8 @@ relayfinch ack EVENT
 
 允许修改工作区时，先运行 `relayfinch authorize workspace-write`，再提交 `develop` 任务。请等同目录的写入和测试结束后再开始下一项修改。
 
+新版 `develop` 模板默认使用 `max` 推理等级，`explore` 保持 `low`。任务默认限时 30 分钟。运行中的开发任务在剩余 5 分钟和 2 分钟时会尝试自动收尾。提醒不会延长时限，仍可能消耗额度。详见[开发任务的时间和用量](PLUGIN.md#开发任务的时间和用量)。
+
 ```sh
 relayfinch run develop --request-id change-001 "仅修改参数解析测试，覆盖缺少参数值的情况，运行相关测试并报告退出码"
 ```

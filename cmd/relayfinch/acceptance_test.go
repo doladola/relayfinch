@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -52,6 +53,32 @@ func TestPause(t *testing.T) {
 		})
 	}
 }
+func TestWrapUpHardTimeout(t *testing.T) {
+	var calls atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(20 * time.Second):
+		}
+	}))
+	defer s.Close()
+	f := setup(t, s.URL)
+	dir := filepath.Join(f.dir, "resources")
+	check(os.CopyFS(dir, os.DirFS(os.Getenv("FIXTURE_RESOURCES"))))
+	t.Setenv("FIXTURE_RESOURCES", dir)
+	path := filepath.Join(dir, "settings.yaml")
+	settings := string(must(os.ReadFile(path)))
+	check(os.WriteFile(path, []byte(strings.Replace(settings, "task_timeout_seconds: 1800", "task_timeout_seconds: 8", 1)), 0600))
+	id := str(unpack(f.run("run", "develop", "--request-id", "hard-stop", "fixture")), "task")
+	x := f.wait(id)
+	if x.State != "interrupted" || !strings.HasPrefix(x.Reason, "timeout_") || x.Delivery != "" ||
+		x.Finished < x.Deadline || x.WrapUpStage != 0 || calls.Load() != 1 {
+		t.Fatal(x.State, x.Reason, x.Delivery, x.WrapUpStage, calls.Load())
+	}
+}
+
 func TestHookTimeoutRecovery(t *testing.T) {
 	release := make(chan struct{}, 1)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +96,7 @@ func TestHookTimeoutRecovery(t *testing.T) {
 	t.Setenv("FIXTURE_RESOURCES", dir)
 	path := filepath.Join(dir, "settings.yaml")
 	settings := string(must(os.ReadFile(path)))
-	check(os.WriteFile(path, []byte(strings.Replace(settings, "hook_timeout_seconds: 1320", "hook_timeout_seconds: 1", 1)), 0600))
+	check(os.WriteFile(path, []byte(strings.Replace(settings, "hook_timeout_seconds: 1920", "hook_timeout_seconds: 1", 1)), 0600))
 	receipt := f.run("run", "explore", "--request-id", "slow", "slow")
 	id := str(unpack(receipt), "task")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

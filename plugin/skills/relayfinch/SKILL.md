@@ -11,6 +11,8 @@ description: 在已授权项目中使用 RelayFinch 和 OpenCode Go 处理代码
 
 ## 派发与跟踪
 
+develop 默认使用 max 推理等级，可能增加用量。优先给出已确认的设计和文件范围，要求局部离线验证。任务默认限时 30 分钟，开发任务在剩余 5 分钟和 2 分钟时尝试自动收尾。wrap_up_stage 仅说明阶段已处理。模型报告 partial 时，核对未完成项，不能仅凭 delivery 为 valid 判定验收通过。
+
 1. 用 relayfinch_status 查询当前任务和未读交付。先对账再派发。同一目录涉及写入、测试、数据库或产物的操作串行，包括主控自己的操作。仅独立只读任务可并行。满额时报告，不排队。
 2. 给每次新请求选择唯一且无秘密的 request_id。调用 relayfinch_run，template 选 explore 或 develop，prompt 写明目标、允许的文件、约束、测试和交付标准。explore 也会产生外发和用量。不得包含密钥或未授权数据。沙箱写入限制不保证隔离读取。若可读范围含无法隔离的敏感资料，停止派发。
 3. 记录回执、任务和请求 ID。accepted 仅表示已受理。等待期间可以做互不冲突的工作。通知是提示，按 event ID 去重。无通知时在合适的工作节点用 relayfinch_status 的 unread_only 或 task_id 补收。不要持续轮询或声称能唤醒已结束的回合。

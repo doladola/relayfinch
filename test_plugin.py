@@ -62,7 +62,7 @@ def check_ledger(base, owner, ids, call):
     assert list(root.iterdir()) == [path]
 
 
-def check_reconnect(binary, env, work, tid, owner, alias_exists=False):
+def check_reconnect(binary, env, work, tid, owner, dispatch=False, alias_exists=False):
     alias = work.parent / "alias"
     if alias_exists:
         assert alias.samefile(work)
@@ -74,7 +74,8 @@ def check_reconnect(binary, env, work, tid, owner, alias_exists=False):
         alias.symlink_to(work, target_is_directory=True)
     assert alias.samefile(work)
     for cwd in (work, alias):
-        with subprocess.Popen([binary, "mcp"], env=env, cwd=cwd, text=True, encoding="utf8",
+        args = [binary, "mcp"] + (["--dispatch"] if dispatch else [])
+        with subprocess.Popen(args, env=env, cwd=cwd, text=True, encoding="utf8",
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             def rpc(method, params, request_id=1):
                 message = dict(jsonrpc="2.0", method=method, params=params)
@@ -88,11 +89,37 @@ def check_reconnect(binary, env, work, tid, owner, alias_exists=False):
                                    clientInfo=dict(name="fixture", version="1")))
             rpc("notifications/initialized", {}, None)
             tools = rpc("tools/list", {}, 2)["result"]["tools"]
-            assert len(tools) == 2 and all(t["annotations"]["readOnlyHint"] for t in tools)
+            expected_tools = {"relayfinch_probe", "relayfinch_status"}
+            if dispatch:
+                expected_tools.update({"relayfinch_run", "relayfinch_send", "relayfinch_review",
+                                       "relayfinch_interrupt", "relayfinch_self_check"})
+            assert len(tools) == len(expected_tools) and {t["name"] for t in tools} == expected_tools
+            by_name = {t["name"]: t for t in tools}
+            for name in ("relayfinch_probe", "relayfinch_status"):
+                assert by_name[name]["annotations"]["readOnlyHint"] is True
+            if dispatch:
+                self_check = by_name["relayfinch_self_check"]
+                assert self_check["inputSchema"]["type"] == "object"
+                assert self_check["inputSchema"]["properties"] == {}
+                assert self_check["inputSchema"]["additionalProperties"] is False
+                assert self_check["annotations"]["readOnlyHint"] is False
+                assert self_check["annotations"]["openWorldHint"] is False
             for i, (meta, args) in enumerate([({}, {}), ({"threadId": tid}, {"cwd": "fake"}),
                                                ({"threadId": tid}, {"threadId": "fake"})], 3):
                 reply = rpc("tools/call", dict(name="relayfinch_status", arguments=args, _meta=meta), i)
                 assert "error" in reply or reply["result"].get("isError"), reply
+            if dispatch:
+                rejections = [
+                    ({"threadId": tid}, {"cmd": "whoami"}),
+                    ({"threadId": tid}, {"prompt": "fixture"}),
+                    ({"threadId": tid}, {"cwd": "fake"}),
+                    ({"threadId": tid}, {"endpoint": "http://127.0.0.1"}),
+                    ({"threadId": tid}, {"env": {"OPENCODE_API_KEY": "synthetic"}}),
+                    ({}, {}),
+                ]
+                for i, (meta, args) in enumerate(rejections, 10):
+                    reply = rpc("tools/call", dict(name="relayfinch_self_check", arguments=args, _meta=meta), i)
+                    assert "error" in reply or reply["result"].get("isError"), reply
             for i, name in enumerate(("relayfinch_probe", "relayfinch_status"), 6):
                 reply = rpc("tools/call", dict(name=name, arguments={}, _meta={"threadId": tid}), i)
                 data = json.loads(reply["result"]["content"][0]["text"])
@@ -161,6 +188,8 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
     install("marketplace", "add", str(market))
     installed = install("add", "relayfinch@relayfinch-local")
     if not portable:
+        manifest = source / "plugins/relayfinch/plugin.json"
+        assert installed["version"] == json.loads(manifest.read_text(encoding="utf8"))["version"]
         cache = Path(installed["installedPath"])
         launch = json.loads((cache / ".mcp.json").read_text(encoding="utf8"))["mcpServers"]["relayfinch"]
         assert Path(launch["command"]).resolve(strict=True).parent == cache.resolve() / "bin"
@@ -204,7 +233,7 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         index += 1
         send(dict(id=index, method=method, params=params))
         while True:
-            msg = messages.get(timeout=30)
+            msg = messages.get(timeout=165 if params.get("tool") == "relayfinch_self_check" else 30)
             if msg is None:
                 raise RuntimeError("App Server exited")
             if "method" in msg and "id" in msg:
@@ -249,7 +278,8 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         server, = [s for s in servers if "relayfinch_probe" in s["tools"]]
         expected_tools = {"relayfinch_probe", "relayfinch_status"}
         if approval:
-            expected_tools.update({"relayfinch_run", "relayfinch_send", "relayfinch_review", "relayfinch_interrupt"})
+            expected_tools.update({"relayfinch_run", "relayfinch_send", "relayfinch_review",
+                                   "relayfinch_interrupt", "relayfinch_self_check"})
         assert set(server["tools"]) == expected_tools
 
         def call(tid, tool):
@@ -283,6 +313,21 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         assert not (base / ".relayfinch").exists()
         owner = call(ids[0], "probe")["scope"]
 
+        if approval:
+            # No project consent or API key is present. The installed dispatch package must
+            # still run its explicit local offline diagnostic without touching real state.
+            report = call(ids[0], "self_check")
+            assert report["status"] == "passed" and report["passed"] is True and report["exit_code"] == 0, report
+            assert report["version"] == installed["version"]
+            assert set(report["checks"]) == {"explore", "develop"}
+            assert all(report["checks"][name]["passed"] for name in ("explore", "develop"))
+            assert not (base / ".relayfinch").exists()
+            assert not list(a.iterdir()) and not list(b.iterdir())
+            probe = call(ids[0], "probe")
+            assert not probe.get("project_permission") and not probe["dispatch_enabled"]
+            assert probe["self_check"] == "unknown" and fixture.posts == 0
+            print("PASS: unapproved offline self-check, no ledger, grant, task or workspace side effects")
+
         def turn(work):
             return ask("turn/start", threadId=ids[0], cwd=str(work),
                        input=[dict(type="text", text="synthetic probe")])
@@ -298,7 +343,7 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         assert turn(a)["scope"] == owner
         assert fixture.posts == 6
         binary = Path(installed["installedPath"]) / "bin" / ("relayfinch.exe" if os.name == "nt" else "relayfinch")
-        check_reconnect(binary, env, a, ids[0], owner)
+        check_reconnect(binary, env, a, ids[0], owner, approval)
         if approval:
             ledger = base / ".relayfinch/ledger.sqlite"
             before = ledger.read_bytes(), ledger.stat().st_mtime_ns
@@ -356,7 +401,8 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
                 assert update["version"] == ("0.1.0" if source == old else installed["version"])
                 cache = Path(update["installedPath"])
                 exe = cache / "bin" / binary.name
-                check_reconnect(exe, env, a, ids[0], owner, alias_exists=True)
+                check_reconnect(exe, env, a, ids[0], owner, approval and source == market,
+                                alias_exists=True)
                 assert ledger.read_bytes() == saved
             print("PASS: previous and current binaries both read the original scoped ledger")
         if check_consent:

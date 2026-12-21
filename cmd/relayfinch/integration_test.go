@@ -15,6 +15,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("RELAYFINCH_TEST_SELF_CHECK") != "" {
+		runSelfCheckTestHelper()
+		return
+	}
 	if dir := os.Getenv("FIXTURE_ROOT"); dir != "" {
 		root = dir
 		resources = os.Getenv("FIXTURE_RESOURCES")

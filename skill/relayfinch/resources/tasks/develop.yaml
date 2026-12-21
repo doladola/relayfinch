@@ -1,6 +1,15 @@
 model: ds-flash
 permission: workspace-write
-effort: high
+effort: max
 upgrade: max
 input: Goal, scope and acceptance criteria
-output: Describe edits, test results and issues
+output: >-
+  Follow the supplied design and verify assumptions against relevant code.
+  Prefer targeted searches and short excerpts. Avoid rereading unchanged files or dumping full logs.
+  Aim for the first safe edit within 8 discovery commands and 2 minutes.
+  If scope or safety is unclear, report the blocker instead of guessing.
+  After two equivalent failures, change approach or report the issue.
+  Never relax permissions, sandboxing or isolation to make tests pass.
+  Run formatting and focused offline tests unless instructed otherwise. Leave full regression to the controller.
+  On a deadline reminder, stop expanding scope and return the required JSON promptly.
+  Describe edits, actual test results, skipped checks and remaining issues. Use status partial for unfinished work

@@ -22,6 +22,8 @@ type task struct {
 	Baseline, Cumulative                                                                 obj
 	Usage                                                                                obj
 	Evidence                                                                             []obj
+	FirstWriteSeconds                                                                    *int64 `json:",omitempty"`
+	WrapUpStage                                                                          int    `json:",omitempty"`
 	Created, Finished, Deadline                                                          int64
 	PID, Server                                                                          int
 	Birth, ServerBirth, Socket                                                           string
@@ -112,7 +114,8 @@ func reserveTask(req, thread, parent, name, prompt, effort string, write bool, r
 	require(grant != "", "authorization_required")
 	require(os.Getenv(key) != "", "missing_key")
 	require(cli != "", "missing_codex")
-	t := &task{ID: uid(), Home: uid(), Thread: thread, Request: req, Parent: parent, State: "pending", Phase: "unsent", Model: model, Created: now(), Deadline: now() + int64(cfg.Timeout)}
+	created := now()
+	t := &task{ID: uid(), Home: uid(), Thread: thread, Request: req, Parent: parent, State: "pending", Phase: "unsent", Model: model, Created: created, Deadline: created + int64(cfg.Timeout)}
 	t.Project = revision
 	t.WorkspaceKey = digest(workspace)
 	if thread != "" {

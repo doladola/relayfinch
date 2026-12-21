@@ -249,6 +249,16 @@ func TestMCPOfflineBoundary(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				data := string(must(io.ReadAll(r.Body)))
 				if calls.Add(1) == 1 {
+					want := "low"
+					if write {
+						want = "max"
+					}
+					if got := str(sub(unpack(data), "reasoning"), "effort"); got != want {
+						t.Errorf("wire effort %q, want %q", got, want)
+					}
+					if write && !strings.Contains(data, "8 discovery commands") {
+						t.Error("missing develop guidance")
+					}
 					tool(w, cmd)
 					return
 				}
@@ -273,11 +283,17 @@ func TestMCPOfflineBoundary(t *testing.T) {
 			id := str(s.invoke("run", dispatchInput{"boundary", name, "offline check"}, false), "task_id")
 			x := f.wait(id)
 			inside := filepath.Join(f.work, "inside")
+			if x.Deadline-x.Created != 1800 || x.WrapUpStage != 0 {
+				t.Fatal("unexpected deadline or premature wrap-up")
+			}
 			if x.State != "completed" || !evidence.Load() || calls.Load() != 2 || exists(filepath.Join(f.work, "..", "outside")) || exists(inside) != write || len(x.Evidence) != 1 || x.Evidence[0]["exit"] != float64(0) || x.Evidence[0]["status"] != "completed" {
 				t.Fatal(x.State, x.Reason, x.Evidence, evidence.Load(), calls.Load())
 			}
 			if write && strings.TrimSpace(string(must(os.ReadFile(inside)))) != "probe" {
 				t.Fatal("wrong artifact")
+			}
+			if x.Evidence[0]["command_fingerprint"] == nil || strings.Contains(encode(x.Evidence), "BOUNDARY-OK") {
+				t.Fatal("missing fingerprint or unredacted command")
 			}
 		})
 	}

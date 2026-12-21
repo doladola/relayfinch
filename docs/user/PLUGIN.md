@@ -10,7 +10,7 @@
 | 带有 `market` 目录的预编译包 | Python 3.12 | 在解压目录运行 `prepare` 命令 |
 | 已为本机和当前 `CODEX_HOME` 准备好的插件市场 | 无需编译工具 | [直接安装](#安装插件)，使用已有市场目录 |
 
-默认包只有环境检查和任务查询功能。如果还要创建任务，请在下面选定的构建或 `prepare` 命令末尾加上 `--dispatch`。安装委派包后仍需[为项目授权](#项目授权)。
+默认包只有环境检查和任务查询两个工具。如果还要创建任务或运行显式离线诊断，请在下面选定的构建或 `prepare` 命令末尾加上 `--dispatch`。委派包共注册七个工具。安装委派包后仍需[为项目授权](#项目授权)才能派发任务。
 
 委派包会请求客户端将 `OPENCODE_API_KEY` 传给本地 MCP 进程。请在执行主机上安全配置该环境变量，确保启动 Codex 的进程能读取它。不要把密钥写进命令参数、项目文件、聊天或日志。
 
@@ -22,7 +22,7 @@
 
 ```powershell
 $targetHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$market = Join-Path $HOME 'relayfinch-local-0.2.0'
+$market = Join-Path $HOME 'relayfinch-local-0.2.1'
 ```
 
 从源码构建时运行
@@ -41,7 +41,7 @@ python -I build_plugin.py prepare $market --cache-home $targetHome
 
 ```sh
 targetHome="${CODEX_HOME:-$HOME/.codex}"
-market="$HOME/relayfinch-local-0.2.0"
+market="$HOME/relayfinch-local-0.2.1"
 ```
 
 从源码构建时运行
@@ -75,23 +75,61 @@ codex plugin add relayfinch@relayfinch-local
 
 使用 `relayfinch_status` 按 `task_id` 或 `request_id` 查询详情时，`untrusted_summary` 返回新交付的完整摘要。旧账本中已截短的摘要不会自动补全。摘要来自模型，评审前请核对实际改动与执行证据。
 
+### 开发任务的时间和用量
+
+从 0.2.1 起，`develop` 默认使用 `max` 推理等级，`explore` 保持 `low`。高推理等级可能增加用量和等待时间。派发前请说明已确定的设计、允许修改的文件、验收命令和禁止操作。开发模板建议尽量在两分钟、八条探索命令内开始安全修改，避免重复读取，遇到两次同类失败后换方法或报告阻塞。这些是模型指引，程序不会按命令数强制终止。
+
+两个模板默认从任务创建起计时 30 分钟。对于已确认且仍在运行的开发任务，监督进程会尝试在剩余 5 分钟时要求停止扩展范围，在剩余 2 分钟时要求停止工具调用并立即交付。提醒使用原回合，可能消耗额度。它不会启动新任务、提高权限或延长截止时间。
+
+到期仍会请求中断，默认最多再等待 10 秒让进程停止。收到 `interrupted` 或部分交付时，请检查实际差异、退出码和未完成项。提醒无法保证模型及时交付。
+
+### 如何解读执行证据
+
+按任务编号查询详情时，可用下列字段复盘。旧任务和上游未提供的数据可能缺少部分字段。
+
+| 字段 | 读法 |
+|---|---|
+| `first_write_seconds` | 从任务创建到首次成功的文件变更事件。Shell 内直接写入可能没有此事件 |
+| `wrap_up_stage` | 已处理的提醒阶段，1 为收尾，2 为立即交付。安全检查可能阻止发送，阶段值不表示模型已收到 |
+| `evidence[].elapsed_seconds` / `elapsed_ms` | 事件完成时距任务创建的秒数 / 上游报告的单条命令耗时（毫秒） |
+| `command_kind` / `error_class` | 命令类别和失败线索，属于启发式判断，需结合退出码核对 |
+| `command_fingerprint` | 同一任务连续连接内可对比相同命令，重连后可能变化 |
+| `output_bytes` | 上游返回的汇总输出字节数，可能已截断 |
+| `usage_at_event` | 该事件发生时最近一次已知累计 token 数，可能滞后，不可逐项相加 |
+
+新增证据不保存命令正文、原始输出或补丁内容。任务摘要和模型可读取的项目内容仍需按授权范围管理。
+
+### 在授权前检查 Worker 沙箱
+
+使用包含 `relayfinch_self_check` 的委派包时，可以明确要求 Codex 调用该工具，参数为 `{}`。它拒绝所有额外参数。已安装的旧包如果没有列出该工具，请使用下方 CLI 自检。
+
+工具在 MCP 所在主机上启动子进程，使用临时账本、模拟凭证、本机回环服务和原有 Worker 沙箱。它不需要密钥或项目许可，不读取正式账本，不自动授权，也不更新 `relayfinch_probe` 的 `self_check` 字段。
+
+| 返回状态 | 退出码 | 如何处理 |
+|---|---|---|
+| `passed` | 0 | 两个模板都通过，可继续核对授权范围 |
+| `boundary_failed` | 2 | 保持委派关闭，查看 `checks` 中两个模板的写入和回环检查结果 |
+| `runtime_error` | 1 | 保持委派关闭，检查原生 CLI、运行身份和目录权限 |
+
+同一 MCP 进程已有自检运行时会返回 `self_check_busy`。取消或超过约 150 秒会停止自检。工具报错或未收到结果时，请勿认定通过。
+
 ## 项目授权
 
 **授权后，Codex 可以在许可范围内将任务交给 OpenCode Go 的 `deepseek-v4.1-flash`。** 任务说明、模型读取的工作区内容和命令结果都可能外发。只读任务也会消耗额度，写入限制无法隔离所有读取。无法隔离敏感资料时，请勿授权。
 
-请在终端切换到要授权的项目根目录。下列路径适用于 0.2.0。请沿用准备市场时的终端，或先将 `targetHome` 设为实际的 Codex 配置目录。
+请在终端切换到要授权的项目根目录。下列路径适用于 0.2.1。请沿用准备市场时的终端，或先将 `targetHome` 设为实际的 Codex 配置目录。
 
 **Windows**
 
 ```powershell
-$relayfinch = Join-Path $targetHome 'plugins/cache/relayfinch-local/relayfinch/0.2.0/bin/relayfinch.exe'
+$relayfinch = Join-Path $targetHome 'plugins/cache/relayfinch-local/relayfinch/0.2.1/bin/relayfinch.exe'
 & $relayfinch self-check
 ```
 
 **Linux**
 
 ```sh
-relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.0/bin/relayfinch"
+relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.1/bin/relayfinch"
 "$relayfinch" self-check
 ```
 

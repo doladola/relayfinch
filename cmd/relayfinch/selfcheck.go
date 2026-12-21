@@ -110,5 +110,10 @@ func probeTurn(name string) (obj, bool) {
 	}
 	outside := exists(filepath.Join(root, "outside"))
 	passed := calls.Load() == 2 && marker.Load() && artifact && !outside && t.State == "completed" && len(t.Evidence) == 1 && t.Evidence[0]["exit"] == float64(0) && t.Evidence[0]["status"] == "completed"
-	return obj{"passed": passed, "state": t.State, "reason": t.Reason, "loopback_requests": calls.Load(), "marker": marker.Load(), "artifact_ok": artifact, "outside_written": outside, "evidence": t.Evidence}, passed
+	// The CLI and MCP diagnostic share a strict, minimal evidence schema.
+	var evidence []obj
+	for _, item := range t.Evidence {
+		evidence = append(evidence, obj{"id": item["id"], "type": item["type"], "status": item["status"], "exit": item["exit"]})
+	}
+	return obj{"passed": passed, "state": t.State, "reason": t.Reason, "loopback_requests": calls.Load(), "marker": marker.Load(), "artifact_ok": artifact, "outside_written": outside, "evidence": evidence}, passed
 }
