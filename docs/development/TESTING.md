@@ -1,6 +1,6 @@
 # 运行测试
 
-请在仓库根目录运行以下命令。需要 Go 1.26、Python 3.12 和原生 Codex CLI。
+先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、Python 3.12 和原生 Codex CLI。
 
 ## 插件与命令行测试
 
@@ -16,7 +16,21 @@ python -I test_plugin.py dist/preview-020
 python -I test_plugin.py dist/preview-020 --approval --check-consent
 ```
 
-Linux 构建参数改为 linux，脚本使用 python3。
+### Linux 原生测试
+
+在有原生 Codex CLI 的 Linux 主机上运行。输出目录必须尚不存在。
+
+```sh
+unset RELAYFINCH_LIVE_A12 RELAYFINCH_STRESS
+go vet ./...
+go test -count=1 -timeout 7m ./...
+python3 -I build_plugin.py linux dist/linux-preview
+python3 -I test_plugin.py dist/linux-preview --linux-stdio
+python3 -I test_plugin.py dist/linux-preview
+python3 -I test_plugin.py dist/linux-preview --approval --check-consent
+```
+
+如遇授权自检失败，先在独立短路径中复测。详见[验证范围与排查步骤](VALIDATION.md)。
 
 ## 可选测试
 

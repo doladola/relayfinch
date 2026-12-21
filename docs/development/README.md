@@ -1,0 +1,42 @@
+# 开发与维护
+
+本目录供开发者和 AI 助手使用。安装和日常操作请看[用户指南](../user/GUIDE.md)。
+
+| 目标 | 从这里开始 |
+| --- | --- |
+| 修改任务执行、权限或恢复行为 | [架构与设计决策](ARCHITECTURE.md) |
+| 复现问题、运行回归 | [测试指南](TESTING.md) · [验证范围和沙箱排查](VALIDATION.md) |
+| 规划下一步或准备交付 | [开发优先级](ROADMAP.md) · [发布清单](RELEASE.md) |
+| 使用 AI 协作 | [仓库工作约定](../../AGENTS.md) |
+
+## 从干净的检出开始
+
+在项目执行主机准备 Go 1.26、Python 3.12 和可直接执行的原生 Codex CLI。Windows 使用 PowerShell 7。Python 脚本只使用标准库。Go 依赖由根目录的 go.mod 和 go.sum 锁定。不要依赖其他仓库的 go.work、编译产物或用户授权。
+
+Windows 上若已在用户目录单独准备开发工具，可先检查本机可信的 `$HOME/.relayfinch-dev/Enter.ps1`，再在 PowerShell 中运行 `. "$HOME/.relayfinch-dev/Enter.ps1"`。它只调整当前终端的工具路径和缓存设置。该脚本属于可选的本地配置，不随仓库分发。已有可用工具链可直接继续。
+
+在仓库根目录检查工具并下载公开依赖。Linux 使用 python3。
+
+```sh
+go version
+python --version
+codex --version
+go env GOMOD GOWORK GOPATH GOMODCACHE GOCACHE
+go mod download
+go mod verify
+go vet ./...
+```
+
+GOMOD 应指向本仓库的 go.mod。若外部工作区干扰构建，在当前终端设置 `GOWORK=off`。要验证可复现性，使用新的可写模块缓存、编译缓存和临时用户目录。依赖准备完成后，可设置 `GOPROXY=off` 验证本地缓存足够。此选项仅控制 Go 模块下载。
+
+## 选择构建入口
+
+- Windows 执行 `./build.ps1` 构建两个平台的 CLI 套件。保持 bin、resources、references 与 SKILL.md 的相对位置。只复制可执行文件会缺少运行资源。
+- 插件由 `build_plugin.py` 生成。测试时使用新的输出目录，避免复用已绑定个人路径的市场。
+- 只改一个模块时先运行关联用例，再按照[测试指南](TESTING.md)验证影响范围。使用新的独立副本检查提交中是否遗漏资源。
+
+## 提交变更
+
+用小范围的复现用例说明问题，在提交说明中记录行为变化、兼容性与测试结果。用户看得见的变化同步更新对应的[插件手册](../user/PLUGIN.md)或[命令行手册](../user/CLI.md)。涉及数据外发、写入权限或成本的改动应明确说明默认行为和撤销方式。
+
+报告问题时只提供最小复现、版本和脱敏错误。不要在公开问题中粘贴原始账本、配置、请求体或会话日志。疑似凭证暴露时先停止共享，并通过维护者确认的私密渠道报告。

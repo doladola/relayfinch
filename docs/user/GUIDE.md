@@ -2,7 +2,7 @@
 
 RelayFinch 在独立的 Codex 会话中执行后台任务。每个任务有自己的运行进程，结束后可以在原会话查看执行记录。无需启动常驻服务。
 
-[安装插件](PLUGIN.md) · [使用独立 CLI](CLI.md) · [运行测试](TESTING.md)
+[安装插件](PLUGIN.md) · [使用独立 CLI](CLI.md)
 
 ## 选择任务类型
 

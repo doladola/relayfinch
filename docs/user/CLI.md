@@ -24,7 +24,7 @@ go build -trimpath -o skill/relayfinch/bin/relayfinch ./cmd/relayfinch
 
 下文用 `relayfinch` 代指可执行文件的完整路径。请保留同级目录结构，程序会从 `bin` 旁的 `resources` 读取配置。
 
-可以直接运行包内的程序。若希望 Codex 自动发现 [Skill](skill/relayfinch/SKILL.md)，从发行包运行 `relayfinch install`，安装位置为 `$CODEX_HOME/skills/relayfinch`，默认在 `~/.codex/skills` 下。
+可以直接运行包内的程序。若希望 Codex 自动发现 [Skill](../../skill/relayfinch/SKILL.md)，从发行包运行 `relayfinch install`，安装位置为 `$CODEX_HOME/skills/relayfinch`，默认在 `~/.codex/skills` 下。
 
 ## 提交第一个任务
 
