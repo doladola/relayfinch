@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const pluginVersion = "0.2.2"
+const pluginVersion = "0.2.3"
 
 type identity struct{ host, uid, dir string }
 
