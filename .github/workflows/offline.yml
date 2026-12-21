@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04]
+        os: [windows-2025, ubuntu-22.04]
     env:
       GOWORK: 'off'
       GOTOOLCHAIN: local

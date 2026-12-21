@@ -39,6 +39,30 @@ def prepare(archive):
         verify(dest)
 
 
+def use_runner_owner():
+    # Elevated Windows runners can default new files to Administrators.
+    # Use the token's own user SID for this process and its children only.
+    import ctypes as ct
+    from ctypes import wintypes as wt
+
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    security = ct.WinDLL("advapi32", use_last_error=True)
+    token = wt.HANDLE()
+    query, adjust_default = 0x0008, 0x0080
+    if not security.OpenProcessToken(wt.HANDLE(-1), query | adjust_default, ct.byref(token)):
+        raise ct.WinError(ct.get_last_error())
+    try:
+        user = ct.create_string_buffer(256)  # TOKEN_USER followed by the SID
+        size = wt.DWORD()
+        if not security.GetTokenInformation(token, 1, user, ct.sizeof(user), ct.byref(size)):
+            raise ct.WinError(ct.get_last_error())
+        owner = ct.c_void_p.from_buffer(user)
+        if not security.SetTokenInformation(token, 4, ct.byref(owner), ct.sizeof(owner)):
+            raise ct.WinError(ct.get_last_error())
+    finally:
+        kernel.CloseHandle(token)
+
+
 def test(archive, home):
     with archive.open("rb") as stream:
         verify(stream)
@@ -102,6 +126,8 @@ if __name__ == "__main__":
         # can prevent the sandboxed shell from entering a child workspace.
         home = Path.home() / (".rf-" + secrets.token_hex(5))
         if os.name == "nt":
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                use_runner_owner()
             home.mkdir()
         else:
             home.mkdir(mode=0o700)

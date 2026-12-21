@@ -4,7 +4,7 @@
 
 ## 自动化离线回归
 
-[GitHub Actions 工作流](../../.github/workflows/offline.yml) 在推送到 `main`、提交拉取请求或手动触发时运行。Windows Server 2025 和 Ubuntu 24.04 分别运行原生 amd64 测试，一端失败不会取消另一端。工作流只有仓库内容读取权限，不需要模型密钥。每个作业限时 25 分钟。
+[GitHub Actions 工作流](../../.github/workflows/offline.yml) 在推送到 `main`、提交拉取请求或手动触发时运行。Windows Server 2025 和 Ubuntu 22.04 分别运行原生 amd64 测试，一端失败不会取消另一端。工作流只有仓库内容读取权限，不需要模型密钥。每个作业限时 25 分钟。
 
 在仓库根目录使用 [CI 入口](../../scripts/ci.py) 复现。准备 Go 1.26、Python 3.12 和可写的用户目录，Windows 还需 PowerShell 7。使用全新的压缩包路径。Linux 将下列命令的 `python` 换为 `python3`。
 
