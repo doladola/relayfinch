@@ -105,6 +105,12 @@ def test(archive, home, output):
         raise SystemExit("Run gofmt on:\n" + unformatted.decode())
     run("go", "vet", "./...")
     run("go", "test", "-count=1", "-timeout=7m", "-skip=^TestA12$", "./...")
+    market = home / "local-market"
+    run(sys.executable, "-I", "build_plugin.py", "windows" if os.name == "nt" else "linux",
+        market, "--cache-home", home / ".codex")
+    recovery = [sys.executable, "-I", "scripts/recover.py"]
+    run(*recovery, "install", market, "--yes")
+    run(*recovery, "rollback", "--yes")
     run(sys.executable, "-I", "scripts/package_release.py", output or home / "verified")
 
 
