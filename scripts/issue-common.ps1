@@ -11,6 +11,27 @@ function Get-IssueBranch {
     $branches[0]
 }
 
+function Assert-TreePath($path) {
+    foreach ($item in @((Split-Path $path), $path)) {
+        if ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Redirected worktree path: $item"
+        }
+    }
+}
+
+function Get-IssueTree($branch) {
+    $path = Invoke-Checked git -c core.quotePath=false branch --format='%(worktreepath)' --list $branch
+    if (!$path -or $path -eq $mainTree) { throw 'Expected a linked worktree' }
+    Assert-TreePath $path
+    $common = Invoke-Checked git rev-parse --path-format=absolute --git-common-dir
+    if ((Invoke-Checked git -C $path rev-parse --path-format=absolute --git-common-dir) -cne $common -or
+        (Invoke-Checked git -C $path rev-parse --show-toplevel) -cne $path -or
+        (Invoke-Checked git -C $path branch --show-current) -cne $branch) {
+        throw 'Wrong worktree'
+    }
+    $path
+}
+
 function Assert-OpenIssue {
     $record = Invoke-Checked gh api "repos/$repo/issues/$Issue" | ConvertFrom-Json
     if ($record.pull_request -or $record.state -ne 'open') { throw "Expected open issue #$Issue" }

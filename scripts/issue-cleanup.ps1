@@ -3,7 +3,9 @@
 param([Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$Issue)
 . "$PSScriptRoot/issue-common.ps1"
 $branch = Get-IssueBranch
-if ((Invoke-Checked git -C $tree branch --show-current) -cne $branch) { throw 'Wrong worktree' }
+if ([IO.Path]::GetFullPath((Get-IssueTree $branch)) -cne [IO.Path]::GetFullPath($tree)) {
+    throw 'Refusing to remove a custom worktree'
+}
 Assert-CleanTree $tree
 if (Invoke-Checked git -C $tree ls-files --others --ignored --exclude-standard) {
     throw 'Review ignored files before removing this worktree'

@@ -41,14 +41,26 @@ try {
     git commit -m init
     git push origin main
     & "$PSScriptRoot/issue-start.ps1" 7 fix example
-    Assert-Rejected { & "$PSScriptRoot/issue-start.ps1" 7 } 'Existing worktree'
+    $start = "$PSScriptRoot/issue-start.ps1"
+    Assert-Rejected { & $start 7 feat } 'differs'
+    Assert-Rejected { & $start 7 fix other } 'differs'
+    git branch feat/7-conflict
+    Assert-Rejected { & $start 7 } 'Expected one'
+    git branch -d feat/7-conflict
     $tree = "$root/RelayFinch-worktrees/RelayFinch-7"
     $pr = "$PSScriptRoot/issue-pr.ps1"
     $cleanup = "$PSScriptRoot/issue-cleanup.ps1"
     Assert-Rejected { & $pr 7 change tested low } 'Wrong issue branch'
+    $custom = "$root/custom tree"
+    git worktree move $tree $custom
+    if ([IO.Path]::GetFullPath((& $start 7)[-1]) -cne [IO.Path]::GetFullPath($custom)) { throw 'Wrong reuse' }
+    Assert-Rejected { & $cleanup 7 } 'custom worktree'
+    git worktree move $custom $tree
     Push-Location $tree
     try {
         Set-Content example.txt test
+        & $start 7 fix example
+        if ((Get-Content example.txt) -ne 'test') { throw 'Lost changes' }
         Assert-Rejected { & $pr 7 change tested low } 'Uncommitted'
         git add example.txt
         git commit -m 'test #7'

@@ -1,4 +1,6 @@
 """Exercise the bootstrap in disposable clones without an installed plugin."""
+import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -37,6 +39,43 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(first, dev.inspect_layout(root, create=True))
         self.assertEqual(marker.read_text(), "keep")
         self.assertEqual(dev.git(linked, "status", "--porcelain"), "")
+
+    @patch("dev.current_thread", return_value="synthetic")
+    def test_preflight(self, thread):
+        main = self.clone()
+        tree = self.base / "custom tree"
+        dev.git(main, "worktree", "add", "-b", "feat/7-topic", str(tree))
+        with self.assertRaises(ValueError):
+            dev.preflight(main, 7)
+        with self.assertRaises(ValueError):
+            dev.preflight(tree, 8, event="start", reason="workspace")
+        probe = self.base / "probe.json"
+        probe.write_text("broken")
+        self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])
+        data = dict(host="host", uid="1000", workspace=str(tree), dispatch_tools=True,
+                    self_check="passed", dispatch_enabled=True, paused=False,
+                    project_permission="read-only")
+        wire = json.dumps(["host", "1000", "synthetic", str(tree)], separators=(",", ":"),
+                          ensure_ascii=False)
+        data["scope"] = hashlib.sha256(wire.encode()).hexdigest()
+        probe.write_text(json.dumps(data))
+        self.assertEqual(dev.preflight(tree, 7, probe)["delegation"], "read-only")
+        thread.return_value = "other"
+        self.assertEqual(dev.preflight(tree, 7, probe)["delegation"], "scope_mismatch")
+        thread.return_value = "synthetic"
+        for change in (dict(paused=True), dict(dispatch_tools=False), dict(self_check="stale"),
+                       dict(dispatch_enabled=False), dict(workspace=str(main)), dict(project_permission="")):
+            probe.write_text(json.dumps(data | change))
+            self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])
+        self.assertFalse((self.base / "local").exists())
+        for event in ("approved", "blocked"):
+            result = dev.preflight(tree, 7, event=event, reason="delegation")
+            record = Path(result["record"]).read_text()
+            self.assertNotIn("synthetic", record)
+            self.assertEqual(json.loads(record)["event"], event)
+            self.assertEqual(result["modes"], ["independent"])
+        self.assertEqual(len(list((self.base / "local/state/iterations").iterdir())), 2)
+        self.assertEqual(dev.git(tree, "status", "--porcelain"), "")
 
     def test_existing_clone_conflict(self):
         root = self.clone("RelayFinch")
