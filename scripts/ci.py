@@ -100,7 +100,7 @@ def test(archive, home, output):
     run(cli, "--version")
     run("go", "version")
     run("go", "mod", "verify")
-    unformatted = subprocess.check_output(["gofmt", "-l", "cmd"], cwd=ROOT, env=env)
+    unformatted = subprocess.check_output(["gofmt", "-l", "cmd", "version.go"], cwd=ROOT, env=env)
     if unformatted:
         raise SystemExit("Run gofmt on:\n" + unformatted.decode())
     run("go", "vet", "./...")

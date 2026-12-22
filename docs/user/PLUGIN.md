@@ -22,7 +22,9 @@
 
 ```powershell
 $targetHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$market = Join-Path $HOME 'relayfinch-local-0.2.3'
+$manifest = if (Test-Path plugin/plugin.json) { 'plugin/plugin.json' } else { 'BUILD.json' }
+$version = (Get-Content -Raw $manifest | ConvertFrom-Json).version
+$market = Join-Path $HOME "relayfinch-local-$version"
 ```
 
 从源码构建时运行
@@ -41,7 +43,8 @@ python -I build_plugin.py prepare $market --cache-home $targetHome
 
 ```sh
 targetHome="${CODEX_HOME:-$HOME/.codex}"
-market="$HOME/relayfinch-local-0.2.3"
+version=$(python3 -I -c 'import json, pathlib; p=pathlib.Path("plugin/plugin.json"); print(json.load(open(p if p.exists() else "BUILD.json"))["version"])')
+market="$HOME/relayfinch-local-$version"
 ```
 
 从源码构建时运行
@@ -160,19 +163,19 @@ Shell 快照只存在于监督进程内存，不写入账本；写入检测证�
 
 **授权后，Codex 可以在许可范围内将任务交给 OpenCode Go 的 `deepseek-v4.1-flash`。** 任务说明、模型读取的工作区内容和命令结果都可能外发。只读任务也会消耗额度，写入限制无法隔离所有读取。无法隔离敏感资料时，请勿授权。
 
-请在终端切换到要授权的项目根目录。下列路径适用于 0.2.3。请沿用准备市场时的终端，或先将 `targetHome` 设为实际的 Codex 配置目录。
+请在终端切换到要授权的项目根目录。沿用准备市场时的终端，或先将 `targetHome` 设为实际的 Codex 配置目录，将 `version` 设为已安装的版本号（不含 v）。
 
 **Windows**
 
 ```powershell
-$relayfinch = Join-Path $targetHome 'plugins/cache/relayfinch-local/relayfinch/0.2.3/bin/relayfinch.exe'
+$relayfinch = Join-Path $targetHome "plugins/cache/relayfinch-local/relayfinch/$version/bin/relayfinch.exe"
 & $relayfinch self-check
 ```
 
 **Linux**
 
 ```sh
-relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.3/bin/relayfinch"
+relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/$version/bin/relayfinch"
 "$relayfinch" self-check
 ```
 
@@ -187,7 +190,7 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/0.2.3/bin/rela
 
 再次调用 `relayfinch_probe`，确认 `project_permission` 与选择一致、`self_check=passed` 且 `dispatch_enabled=true`。现在可以[试一次只读探索](GUIDE.md#从查询到修改)。
 
-许可绑定主机、系统用户、实际目录、供应商、模型和数据范围。同目录的新会话可以沿用许可。更换工作树、更新 CLI、插件或资源配置后，请重新核对。升级到 0.2.3 后，版本或程序变化会使既有许可显示 `self_check=stale` 并阻止派发，不会自动续授；请重新调用 `relayfinch_probe`，并按需再次运行授权命令。
+许可绑定主机、系统用户、实际目录、供应商、模型和数据范围。同目录的新会话可以沿用许可。更换工作树、更新 CLI、插件或资源配置后，请重新核对。版本或程序变化会使既有许可显示 `self_check=stale` 并阻止派发，不会自动续授；请重新调用 `relayfinch_probe`，并按需再次运行授权命令。
 
 要撤销许可，在原目录执行 `& $relayfinch project-revoke` 或 `"$relayfinch" project-revoke`。撤销只阻止后续派发。要停止运行中的任务，请另行请求中断。
 

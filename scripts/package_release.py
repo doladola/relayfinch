@@ -49,7 +49,7 @@ def notices(src):
 
 
 def package(tmp, output):
-    inputs = ["go.mod", "go.sum", "cmd", "plugin", "skill", "build_plugin.py", "LICENSE", "docs/user"]
+    inputs = ["go.mod", "go.sum", "version.go", "cmd", "plugin", "skill", "build_plugin.py", "LICENSE", "docs/user"]
     # Exclude local binaries, caches, credentials and untracked project files.
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     subprocess.run(["git", "diff", "--exit-code", "--quiet", revision, "--", *inputs], check=True)
@@ -60,8 +60,6 @@ def package(tmp, output):
         source.extractall(src)
     version = json.loads((src / "plugin/plugin.json").read_text(encoding="utf8"))["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Invalid version")
-    require(f'const pluginVersion = "{version}"' in (src / "cmd/relayfinch/mcp.go").read_text(),
-            "Plugin version mismatch")
     release = f"relayfinch-{version}-{SYSTEM}-amd64"
     info = {"commit": revision, "version": version, "platform": SYSTEM + "-amd64",
             "go": subprocess.check_output(["go", "version"], text=True).strip()}

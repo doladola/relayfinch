@@ -10,6 +10,26 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    outputs:
+      plan: ${{ steps.check.outputs.plan }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        run: python3 -I scripts/version.py --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
+
+  scope:
+    needs: version
+    name: ${{ needs.version.outputs.plan }}
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "Review this scope before merging. Publishing requires separate approval."
+
   native:
     name: Native tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -48,7 +68,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: relayfinch-${{ matrix.os }}-${{ github.sha }}
+          name: relayfinch-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
           path: dist/verified/
           if-no-files-found: error
           retention-days: 7

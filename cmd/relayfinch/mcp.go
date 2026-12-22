@@ -12,10 +12,12 @@ import (
 	"runtime"
 	"strings"
 
+	"relayfinch"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const pluginVersion = "0.2.3"
+var pluginVersion = relayfinch.Version()
 
 type identity struct{ host, uid, dir string }
 
