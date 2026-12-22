@@ -29,8 +29,8 @@ function Assert-Rejected($action, $pattern) {
 Push-Location $root
 try {
     git init --bare -b main remote.git
-    git init -b main project
-    Set-Location project
+    git init -b main RelayFinch
+    Set-Location RelayFinch
     git config user.name test
     git config user.email test@example.invalid
     git config commit.gpgsign false

@@ -12,6 +12,8 @@
 
 ## 从干净的检出开始
 
+先按[独立开发环境](ENVIRONMENT.md)核对目录与工具。
+
 在项目执行主机准备 Go 1.26、Python 3.12 和可直接执行的原生 Codex CLI。Windows 使用 PowerShell 7。Python 脚本只使用标准库。Go 依赖由根目录的 go.mod 和 go.sum 锁定。不要依赖其他仓库的 go.work、编译产物或用户授权。
 
 Windows 上若已在用户目录单独准备开发工具，可先检查本机可信的 `$HOME/.relayfinch-dev/Enter.ps1`，再在 PowerShell 中运行 `. "$HOME/.relayfinch-dev/Enter.ps1"`。它只调整当前终端的工具路径和缓存设置。该脚本属于可选的本地配置，不随仓库分发。已有可用工具链可直接继续。
