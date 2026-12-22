@@ -48,5 +48,5 @@ Shell `file_changes` 仅在批次比较完整有效时写入已知整数（包�
 ## 修改时检查哪些文件
 
 - 模型、预算和任务模板涉及 config.go、usage.go、ledger.go 和 [resources](../../skill/relayfinch/resources/)。未知用量单列，缓存和推理子项不能重复相加。
-- 命令名称或插件版本涉及 main.go、mcp.go 的 `pluginVersion`（同时用于 MCP 服务版本和 `transport.go` 的 `initialize` 握手）、[清单](../../plugin/plugin.json)、构建脚本、两个插件 Skill 及 Python 测试。
+- [清单](../../plugin/plugin.json)是唯一版本来源。[version.go](../../version.go) 编译时嵌入清单，mcp.go 的 `pluginVersion` 同时用于 MCP 服务、探测、自检、授权指纹和 `transport.go` 的握手。修改时核对构建脚本、两个插件 Skill 及 Python 测试。
 - 通知和安装涉及 hook.go、hook_config.go、install.go。保留用户已有配置和可撤销的操作。通知可能延迟或重复，核对事件 ID 后再确认。

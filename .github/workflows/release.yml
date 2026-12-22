@@ -1,0 +1,69 @@
+name: Promote verified candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful offline.yml main push run ID
+        type: string
+        required: true
+      commit:
+        description: Full main SHA introducing the new version
+        type: string
+        required: true
+      tag:
+        description: Expected tag (vMAJOR.MINOR.PATCH)
+        type: string
+        required: true
+      publish:
+        description: I have separate approval to create the tag and publish all five assets
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: relayfinch-release
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ inputs.run_id }}
+  COMMIT: ${{ inputs.commit }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        run: python3 -I scripts/release.py --run "$RUN_ID" --commit "$COMMIT" --tag "$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -I scripts/release.py --run "$RUN_ID" --commit "$COMMIT" --tag "$TAG" --publish "$VERIFIED"
+        env:
+          VERIFIED: ${{ needs.verify.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}

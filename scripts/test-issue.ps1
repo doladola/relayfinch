@@ -11,7 +11,7 @@ function git {
 }
 function gh {
     if ($args[0] -eq 'api') { return '{"state":"open","title":"test"}' }
-    if ($args[1] -eq 'create' -and "$args" -match 'Closes #7') {
+    if ($args[1] -eq 'create' -and "$args" -match 'Closes #7' -and "$args" -match 'v1.0.0 - no release') {
         $calls.created++
         return
     }
@@ -35,7 +35,10 @@ try {
     git config user.email test@example.invalid
     git config commit.gpgsign false
     git remote add origin "$root/remote.git"
-    git commit --allow-empty -m init
+    New-Item -ItemType Directory plugin | Out-Null
+    Set-Content plugin/plugin.json '{"version":"1.0.0"}'
+    git add plugin/plugin.json
+    git commit -m init
     git push origin main
     & "$PSScriptRoot/issue-start.ps1" 7 fix example
     Assert-Rejected { & "$PSScriptRoot/issue-start.ps1" 7 } 'Existing worktree'
