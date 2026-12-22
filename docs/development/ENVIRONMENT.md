@@ -25,4 +25,6 @@
 
 标准输出为单个 JSON 对象。成功返回 0。doctor 在 PATH 找不到 Git、gh、Go 或 codex 时返回 1。Windows 下会额外检查 GitHub CLI 默认安装位置和用户目录 .relayfinch-dev/go/bin。outside_path 表示发现程序但当前终端无法按名称使用，missing 表示未找到。不会执行这些候选程序或修改 PATH。仅检查可发现性，登录、版本与实际可用性仍需按[开发入口](README.md)核对。gh 用于远端协作，Go 用于构建，原生 Codex 用于集成测试。缺失时仍可编辑源码。路径或 Git 错误返回 2。解释器本身缺失时先修复 Python 环境。
 
-插件损坏时从终端运行独立入口，使用 Git 和 gh 提交修复。安装、回滚、授权预检将在后续阶段实现。测试运行 `python -I -m unittest discover -s scripts -p test_dev.py`，使用临时仓库，无需模型或个人配置。
+插件损坏时从终端运行独立入口，使用 Git 和 gh 提交修复。见[独立安装和回滚](../user/PLUGIN.md#独立安装和回滚)。恢复脚本只依赖 Python 标准库和原生 Codex CLI。每个 CODEX_HOME 独立保存状态，操作系统文件锁串行化写操作。切换前原子替换状态文件，先记录 pending，再用 CLI 切换市场。只有安装回执和缓存校验都通过才标记 ready。confirm 按 Go 的 scopeFor 编码核对新线程和探测结果。它依赖操作者提供真实探测结果，不提供签名认证。
+
+运行 `python -I -m unittest discover -s scripts`，使用临时仓库、合成账本和模拟 CLI。双平台离线 CI 还在临时 Home 运行原生安装、自检和首次安装撤销。预检只查询任务占用，不能锁住其他进程后续派发。安装期间应暂停提交新任务。

@@ -56,6 +56,26 @@ python3 -I build_plugin.py linux "$market" --cache-home "$targetHome"
 python3 -I build_plugin.py prepare "$market" --cache-home "$targetHome"
 ```
 
+## 独立安装和回滚
+
+在源码仓库根目录使用 Python 3.12+ 和原生 Codex CLI。Linux 将下文的 `python` 换成 `python3`。先按上文准备**可信、已绑定本机**的市场。自检会执行其中的程序。退出正在使用插件的客户端，等待任务结束，操作期间不要新建任务。仅管理当前用户和当前 CODEX_HOME 下的 relayfinch-local，不会授权项目或启用 Hook。
+
+先运行 `python -I scripts/recover.py status`。若已有手动安装但尚无 stable，用 `python -I scripts/recover.py adopt "$market" --yes` 备份当前启用的本机市场，并按下文在新会话确认。这里的 `$market` 必须指向原市场。首次安装可跳过接管。
+
+将 `$market` 指向新市场。核对来源、目标路径和是否包含委派功能后，明确同意安装才执行以下命令。
+
+```sh
+python -I scripts/recover.py install "$market" --yes
+```
+
+工具检查任务占用、账本格式、平台和启动路径，在临时 Home 做离线自检。自检失败保留原安装。切换失败时尝试恢复 stable。成功后 pending.ready 为 true，仍需确认。
+
+重新打开目标项目，在**新的 Codex 会话**调用 `relayfinch_probe`，核对主机、用户、目录、版本和 dispatch_tools。把返回的 JSON 对象保存到工作区外的私有文件，在该会话的项目根目录让 Codex 执行 `python -I scripts/recover.py confirm "/path/to/probe.json"`（替换为实际路径，需有 CODEX_THREAD_ID）。确认后 stable 更新为当前版本，之后回滚将恢复这个版本。不要提交探测文件。
+
+中断、缓存损坏或探测异常时，先看 status。运行 `python -I scripts/recover.py rollback --yes` 恢复最近确认的版本。首次安装未确认时撤销安装，首次接管未确认时仅取消接管。重新打开客户端并探测。备份损坏时停止切换，从可信来源重新核对文件。
+
+脚本和市场副本位于 CODEX_HOME 下的 `relayfinch-recovery/<slot>/`。未设置 CODEX_HOME 时使用用户目录的 `.codex`。源码入口不可用时，从 `relayfinch-recovery/state.json` 查 stable.slot 和 stable.tool，核对备份脚本的 SHA-256 后，用该目录的 `recover.py` 替换上述脚本路径。保留备份目录，工具不会自动清理旧副本。
+
 ## 安装插件
 
 检查市场目录下的 `plugins/relayfinch/.mcp.json`。其中的 `command` 应指向目标 `CODEX_HOME` 下的插件缓存，参数应为 `mcp` 或 `mcp --dispatch`。如果已有本机市场，请先将 `$market` 设为该目录的绝对路径。
