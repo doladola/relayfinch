@@ -72,12 +72,42 @@ def doctor():
                 missing=[name for name in missing if name not in outside_path])
 
 
+def local_identity():
+    """Match Go os.Hostname and user.Current().Uid without trusting probe fields."""
+    if sys.platform != "win32":
+        return os.uname().nodename, str(os.getuid())
+
+    import ctypes as c
+
+    host = c.create_unicode_buffer(256)
+    size = c.c_ulong(len(host))
+    # ComputerNamePhysicalDnsHostname, as used by Go on Windows.
+    if not c.windll.kernel32.GetComputerNameExW(5, host, c.byref(size)):
+        raise c.WinError()
+    # TokenUser starts with a SID pointer. GetCurrentProcessToken is pseudo-handle -4.
+    token = c.create_string_buffer(256)
+    if not c.windll.advapi32.GetTokenInformation(c.c_void_p(-4), 1, token, len(token), c.byref(size)):
+        raise c.WinError()
+    sid = c.c_wchar_p()
+    if not c.windll.advapi32.ConvertSidToStringSidW(c.c_void_p.from_buffer(token), c.byref(sid)):
+        raise c.WinError()
+    try:
+        return host.value, sid.value
+    finally:
+        c.windll.kernel32.LocalFree(sid)
+
+
 def delegation(probe, thread, root):
     if not probe:
         return "no_probe"
     try:
+        if not probe.is_file() or probe.stat().st_size > 65536:
+            return "invalid_probe"
         data = json.loads(probe.read_bytes())
-        identity = [data["host"], data["uid"], thread, data["workspace"]]
+        host, uid = local_identity()
+        if (data["host"], data["uid"]) != (host, uid):
+            return "scope_mismatch"
+        identity = [host, uid, thread, data["workspace"]]
         if not all(isinstance(value, str) and value for value in identity):
             return "identity_missing"
         # Match Go's JSON encoding of the scope tuple, including HTML escaping.
@@ -93,10 +123,12 @@ def delegation(probe, thread, root):
             return "check_required"
         permission = data.get("project_permission")
         if (permission in ("read-only", "workspace-write")
+                and data.get("key_present") is True and data.get("socket_length_ok") is True
+                and data.get("cli_on_path") is True
                 and data.get("dispatch_enabled") is True and data.get("paused") is False):
             return permission
         return "disabled"
-    except (KeyError, TypeError, ValueError, OSError):
+    except (KeyError, TypeError, ValueError, OSError, RecursionError):
         return "invalid_probe"
 
 
@@ -109,7 +141,11 @@ def preflight(root, issue, probe=None, event=None, reason=None):
     metadata = Path(git(root, "rev-parse", "--absolute-git-dir"))
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     branch = git(root, "branch", "--show-current")
+    entries = git(root, "worktree", "list", "--porcelain", "-z").split("\0\0")
+    matches = [entry.split("\0") for entry in entries
+               if f"branch refs/heads/{branch}" in entry.split("\0")]
     if (issue < 1 or metadata.parent != common / "worktrees"
+            or len(matches) != 1 or Path(matches[0][0].removeprefix("worktree ")) != root
             or Path(git(root, "rev-parse", "--show-toplevel")) != root
             or not re.fullmatch(rf"(feat|fix|refactor)/{issue}-[a-z0-9]+(-[a-z0-9]+)*", branch)):
         raise ValueError("Expected a linked worktree on the requested issue branch")
@@ -151,7 +187,7 @@ def main():
         if sys.version_info < (3, 12):
             raise ValueError("Python 3.12+ required")
         if action == "preflight":
-            report = preflight(ROOT, args.issue, args.probe, args.event, args.reason)
+            report = preflight(Path.cwd(), args.issue, args.probe, args.event, args.reason)
         elif action == "doctor":
             report = doctor()
         else:

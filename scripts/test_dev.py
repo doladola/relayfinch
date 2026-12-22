@@ -40,19 +40,36 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(marker.read_text(), "keep")
         self.assertEqual(dev.git(linked, "status", "--porcelain"), "")
 
+    def test_native_identity(self):
+        host, uid = dev.local_identity()
+        self.assertTrue(host)
+        self.assertRegex(uid, r"^S-1-" if sys.platform == "win32" else r"^\d+$")
+
+    @patch("dev.local_identity", return_value=("host", "1000"))
     @patch("dev.current_thread", return_value="synthetic")
-    def test_preflight(self, thread):
+    def test_preflight(self, thread, identity):
         main = self.clone()
         tree = self.base / "custom tree"
         dev.git(main, "worktree", "add", "-b", "feat/7-topic", str(tree))
+        command = [sys.executable, "-I", dev.__file__, "preflight", "7"]
+        report = json.loads(subprocess.check_output(command, cwd=tree))
+        self.assertEqual(Path(report["worktree"]), tree)
+        self.assertEqual(subprocess.run(command, cwd=main, capture_output=True).returncode, 2)
         with self.assertRaises(ValueError):
             dev.preflight(main, 7)
         with self.assertRaises(ValueError):
             dev.preflight(tree, 8, event="start", reason="workspace")
+        duplicate = self.base / "duplicate"
+        dev.git(main, "worktree", "add", "--force", str(duplicate), "feat/7-topic")
+        with self.assertRaises(ValueError):
+            dev.preflight(tree, 7)
+        dev.git(duplicate, "switch", "--detach")
         probe = self.base / "probe.json"
-        probe.write_text("broken")
-        self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])
+        for raw in ("broken", "[" * 2000, " " * 65537):
+            probe.write_text(raw)
+            self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])
         data = dict(host="host", uid="1000", workspace=str(tree), dispatch_tools=True,
+                    key_present=True, socket_length_ok=True, cli_on_path=True,
                     self_check="passed", dispatch_enabled=True, paused=False,
                     project_permission="read-only")
         wire = json.dumps(["host", "1000", "synthetic", str(tree)], separators=(",", ":"),
@@ -60,10 +77,22 @@ class BootstrapTests(unittest.TestCase):
         data["scope"] = hashlib.sha256(wire.encode()).hexdigest()
         probe.write_text(json.dumps(data))
         self.assertEqual(dev.preflight(tree, 7, probe)["delegation"], "read-only")
+        for other in (("foreign", "1000"), ("host", "1001")):
+            identity.return_value = other
+            self.assertEqual(dev.preflight(tree, 7, probe)["delegation"], "scope_mismatch")
+        identity.return_value = ("host", "1000")
+        identity.side_effect = OSError("identity unavailable")
+        self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])
+        identity.side_effect = None
+        thread.return_value = None
+        self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])
+        with self.assertRaises(ValueError):
+            dev.preflight(tree, 7, event="approved", reason="delegation")
         thread.return_value = "other"
         self.assertEqual(dev.preflight(tree, 7, probe)["delegation"], "scope_mismatch")
         thread.return_value = "synthetic"
         for change in (dict(paused=True), dict(dispatch_tools=False), dict(self_check="stale"),
+                       dict(cli_on_path=False), dict(key_present=False), dict(socket_length_ok=False),
                        dict(dispatch_enabled=False), dict(workspace=str(main)), dict(project_permission="")):
             probe.write_text(json.dumps(data | change))
             self.assertEqual(dev.preflight(tree, 7, probe)["modes"], ["independent"])

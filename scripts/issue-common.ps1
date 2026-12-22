@@ -7,7 +7,9 @@ function Invoke-Checked {
 
 function Get-IssueBranch {
     $branches = @(Invoke-Checked git branch --format='%(refname:short)' --list "feat/$Issue-*" "fix/$Issue-*" "refactor/$Issue-*")
-    if ($branches.Count -ne 1) { throw "Expected one local branch for #$Issue" }
+    if ($branches.Count -ne 1 -or $branches[0] -cnotmatch "^(feat|fix|refactor)/$Issue-[a-z0-9]+(-[a-z0-9]+)*$") {
+        throw "Expected one local branch for #$Issue"
+    }
     $branches[0]
 }
 
@@ -20,6 +22,11 @@ function Assert-TreePath($path) {
 }
 
 function Get-IssueTree($branch) {
+    # %(worktreepath) only reports one path even for multiple checkouts.
+    $entries = @(Invoke-Checked git worktree list --porcelain)
+    if (@($entries -ceq "branch refs/heads/$branch").Count -ne 1) {
+        throw 'Expected exactly one checkout of the issue branch'
+    }
     $path = Invoke-Checked git -c core.quotePath=false branch --format='%(worktreepath)' --list $branch
     if (!$path -or $path -eq $mainTree) { throw 'Expected a linked worktree' }
     Assert-TreePath $path
