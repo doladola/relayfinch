@@ -32,4 +32,6 @@ if ((Invoke-Checked git remote get-url --push --all origin) -cne $remote) {
     throw 'Check origin push URLs'
 }
 $mainTree = ((Invoke-Checked git -c core.quotePath=false worktree list --porcelain)[0] -replace '^worktree ', '')
-$tree = Join-Path (Split-Path $mainTree) "RelayFinch-worktrees/RelayFinch-$Issue"
+$clone = Split-Path $mainTree -Leaf
+$folder = if ($clone -ceq 'main') { 'worktrees' } else { "$clone-worktrees" }
+$tree = Join-Path (Split-Path $mainTree) "$folder/RelayFinch-$Issue"

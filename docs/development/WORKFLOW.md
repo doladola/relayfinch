@@ -14,7 +14,7 @@ gh issue view 101
 ./scripts/issue-start.ps1 101 -Type feat -Slug task-scheduler
 ```
 
-[开始脚本](../../scripts/issue-start.ps1)检查开放的 Issue、已有分支和目录，从 origin/main 创建 feat/101-task-scheduler。缺陷用 fix，重构用 refactor。省略参数时为 feat/101-issue。进入输出的目录，默认位于主仓库同级的 RelayFinch-worktrees/RelayFinch-101。已有任务用 git worktree list 找回原目录。不同工作树不共享未提交文件，也不要复制私有配置或授权。
+[开始脚本](../../scripts/issue-start.ps1)检查开放的 Issue、已有分支和目录，从 origin/main 创建 feat/101-task-scheduler。缺陷用 fix，重构用 refactor。省略参数时为 feat/101-issue。进入输出的目录，按[独立开发环境](ENVIRONMENT.md)选择工作树父目录，任务目录名为 RelayFinch-101。已有任务用 git worktree list 找回原目录。不同工作树不共享未提交文件，也不要复制私有配置或授权。
 
 ## 提交和评审
 
