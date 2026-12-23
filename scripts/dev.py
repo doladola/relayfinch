@@ -1,4 +1,4 @@
-"""Local development bootstrap. No plugin imports, network or credential access."""
+"""Local development bootstrap. Network only with resume --remote."""
 import argparse
 from datetime import UTC, datetime
 import hashlib
@@ -6,18 +6,20 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
+RESUME = runpy.run_path(str(ROOT / "scripts/resume.py"))
 TOOLS = ("git", "gh", "go", "codex")
 
 
 def git(root, *args):
     result = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8"
+        ["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", timeout=15
     )
     if result.returncode:
         raise ValueError(f"git {args[0]} failed in {root}")
@@ -97,14 +99,14 @@ def local_identity():
         c.windll.kernel32.LocalFree(sid)
 
 
-def delegation(probe, thread, root):
+def delegation(probe, thread, root, runtime=None):
     if not probe:
         return "no_probe"
     try:
-        if not probe.is_file() or probe.stat().st_size > 65536:
-            return "invalid_probe"
-        data = json.loads(probe.read_bytes())
+        data = RESUME["read"](probe)
         host, uid = local_identity()
+        if not isinstance(data, dict):
+            return "invalid_probe"
         if (data["host"], data["uid"]) != (host, uid):
             return "scope_mismatch"
         identity = [host, uid, thread, data["workspace"]]
@@ -117,6 +119,8 @@ def delegation(probe, thread, root):
         if (data["scope"] != hashlib.sha256(wire.encode()).hexdigest()
                 or Path(data["workspace"]) != root):
             return "scope_mismatch"
+        if runtime is not None:
+            runtime["version"] = data.get("version")
         if data.get("dispatch_tools") is not True:
             return "query_only"
         if data.get("self_check") != "passed":
@@ -136,7 +140,7 @@ def current_thread():
     return os.getenv("CODEX_THREAD_ID")
 
 
-def preflight(root, issue, probe=None, event=None, reason=None):
+def preflight(root, issue, probe=None, event=None, reason=None, details=None):
     root = root.resolve()
     metadata = Path(git(root, "rev-parse", "--absolute-git-dir"))
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
@@ -160,14 +164,27 @@ def preflight(root, issue, probe=None, event=None, reason=None):
     if event or reason:
         if not thread or not event or not reason:
             raise ValueError("Recording requires CODEX_THREAD_ID, event and reason")
-        local = Path(inspect_layout(root)["local"])
-        directory = local / "state/iterations"
-        directory.mkdir(parents=True, exist_ok=True)
-        record = directory / f"{issue}-{uuid.uuid4().hex}.json"
-        report.update(event=event, reason=reason, time=datetime.now(UTC).isoformat())
-        with record.open("x", encoding="utf-8") as stream:
-            json.dump(report, stream)
-        report["record"] = str(record)
+        details = details or {}
+        expected = ({"phase"} if event == "checkpoint" else
+                    {"operation", "operation_id", "result"} if event in ("operation", "reconciliation")
+                    else set())
+        if set(details) != expected or ("operation_id" in details and
+                                        not re.fullmatch("[a-f0-9]{32}", details["operation_id"])):
+            raise ValueError("Invalid event fields")
+        try:
+            directory = Path(inspect_layout(root)["local"]) / "state/iterations"
+            directory.mkdir(parents=True, exist_ok=True)
+            event_id = uuid.uuid4().hex
+            record = directory / f"{issue}-{event_id}.json"
+            report.update(event=event, reason=reason, time=datetime.now(UTC).isoformat())
+            payload = {key: report[key] for key in
+                       ("issue", "branch", "commit", "session", "event", "reason", "time")}
+            payload.update(schema_version=1, event_id=event_id, worktree_id=RESUME["tree_id"](root),
+                           repository=RESUME["repository"](root, git), **details)
+            RESUME["publish"](record, payload)
+            report.update(record=str(record), recorded=True)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            report.update(recorded=False, warning="state_unavailable")
     return report
 
 
@@ -176,18 +193,36 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("setup", "status", "doctor"):
         commands.add_parser(name)
+    resume = commands.add_parser("resume")
+    resume.add_argument("issue", type=int, nargs="?")
+    resume.add_argument("--remote", action="store_true")
+    resume.add_argument("--probe", type=Path)
     check = commands.add_parser("preflight")
     check.add_argument("issue", type=int)
     check.add_argument("--probe", type=Path)
-    check.add_argument("--event", choices=("start", "requested", "approved", "denied", "blocked", "resolved"))
-    check.add_argument("--reason", choices=("workspace", "dependency", "git", "network", "delegation", "ci"))
+    check.add_argument("--event", choices=RESUME["EVENTS"])
+    check.add_argument("--reason", choices=("workspace", "dependency", "git", "network", "delegation", "ci",
+                                            "state", "installation", "review", "release"))
+    check.add_argument("--phase", choices=RESUME["PHASES"])
+    check.add_argument("--operation", choices=RESUME["OPERATIONS"])
+    check.add_argument("--operation-id")
+    check.add_argument("--result", choices=RESUME["RESULTS"])
     args = parser.parse_args()
     action = args.action
     try:
         if sys.version_info < (3, 12):
             raise ValueError("Python 3.12+ required")
         if action == "preflight":
-            report = preflight(Path.cwd(), args.issue, args.probe, args.event, args.reason)
+            fields = {key: vars(args)[key] for key in ("phase", "operation", "operation_id", "result")
+                      if vars(args)[key] is not None}
+            if fields and not args.event:
+                raise ValueError("Event required")
+            report = preflight(Path.cwd(), args.issue, args.probe, args.event, args.reason, fields)
+        elif action == "resume":
+            report = RESUME["resume"](Path.cwd(), args, git, inspect_layout,
+                                      delegation, current_thread())
+            print(json.dumps(report))
+            return int(bool(report["workflow"]["blockers"]))
         elif action == "doctor":
             report = doctor()
         else:
@@ -195,8 +230,11 @@ def main():
             report.update(branch=git(ROOT, "branch", "--show-current") or None,
                           commit=git(ROOT, "rev-parse", "--short", "HEAD"))
         print(json.dumps(report))
-        return 1 if report.get("missing") or report.get("outside_path") else 0
-    except (ValueError, OSError) as error:
+        return int(bool(report.get("recorded") is False or report.get("missing") or report.get("outside_path")))
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+        if action == "resume":
+            print(json.dumps(dict(schema_version=1, result="error", error="invalid_context")))
+            return 2
         print(json.dumps({"error": str(error)}), file=sys.stderr)
         return 2
 
