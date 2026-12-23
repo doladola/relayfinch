@@ -115,6 +115,11 @@ def package(tmp, output):
         subprocess.run([*test, "--linux-stdio"], check=True)
     subprocess.run(test, check=True)
     subprocess.run([*test, "--approval", "--check-consent"], check=True)
+    export_verified(market, verified, sums, output)
+
+
+def export_verified(market, verified, sums, output):
+    subprocess.run([*PY, "scripts/upgrade.py", market], check=True)
     (verified / "SHA256SUMS").write_text("".join(sums), encoding="ascii", newline="\n")
     shutil.copytree(verified, output)
 
