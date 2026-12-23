@@ -97,6 +97,7 @@ def test(archive, home, output):
         print("+", *args, flush=True)
         subprocess.run(args, check=True, cwd=ROOT, env=env)
 
+    run(sys.executable, "-I", "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_desktop.py")
     run(cli, "--version")
     run("go", "version")
     run("go", "mod", "verify")
