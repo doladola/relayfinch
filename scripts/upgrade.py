@@ -200,7 +200,10 @@ def main(portable):
     env.update(json.loads(caches), GOFLAGS="-buildvcs=false", GOENV="off", GOWORK="off", GOPROXY="off", GOTOOLCHAIN="local")
     # Windows nested workers need inherited directory permissions.
     parent = Path(tempfile.gettempdir()) if os.name == "nt" else Path("/tmp")
-    base = parent.resolve() / ("rf8-" + secrets.token_hex(6))
+    base = parent.resolve() / secrets.token_hex(4)
+    # recover.offline_check and selfCheck each add a directory before the socket.
+    socket = base / ".rf-0123456789ab/.dc-0123456789/run/12345678901234"
+    rf.require(len(str(socket).encode()) < 104, "Use a shorter temporary directory for upgrade tests")
     if os.name == "nt":
         base.mkdir()
     else:
