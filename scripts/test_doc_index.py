@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from doc_index import Index, ROOT, evaluate
+from doc_index import Index, ROOT, blind_batch, evaluate
 
 
 class DocumentSearch(unittest.TestCase):
@@ -26,6 +26,39 @@ class DocumentSearch(unittest.TestCase):
         self.replay = dict(batch=self.base["batch"], results=[
             dict(query=r["query"], refs=r["baseline"], tokens=12) for r in self.base["rows"]
         ])
+
+    def test_blind_inputs_and_ranks(self):
+        blind = blind_batch(self.index)
+        self.assertEqual(set(blind), {"rows", "batch"})
+        self.assertEqual(blind["batch"], self.base["batch"])
+        self.assertEqual(len({row["query"] for row in blind["rows"]}), 25)
+        missing = ranking = 0
+        for item, row in zip(blind["rows"], self.base["rows"], strict=True):
+            self.assertEqual(item, {k: row[k] for k in ("query", "candidates")})
+            for candidate in item["candidates"]:
+                self.assertEqual(set(candidate), {"ref", "score", "title"})
+            refs = [c["ref"] for c in item["candidates"]]
+            if row["expected"] not in refs:
+                missing += 1
+                self.assertIsNone(row["target_rank"])
+            else:
+                self.assertEqual(refs[row["target_rank"] - 1], row["expected"])
+                ranking += row["expected"] not in refs[:3]
+        self.assertEqual(self.base["candidate_misses"], missing)
+        self.assertEqual(self.base["ranking_misses_at_3"], ranking)
+        self.assertGreaterEqual(self.base["retrieval_ms"], 0)
+        self.index.digest = "different corpus"
+        self.assertNotEqual(blind_batch(self.index)["batch"], blind["batch"])
+
+    def test_measurement(self):
+        measured = dict(model="synthetic-v1", elapsed_ms=34.5, cost_usd=0)
+        self.assertEqual(evaluate(self.index, self.replay | measured)["measurement"], measured)
+        unknown = evaluate(self.index, self.replay)["measurement"]
+        self.assertEqual(unknown, dict.fromkeys(measured))
+        for change in [dict(model=" "), dict(elapsed_ms=-1), dict(cost_usd=True),
+                       dict(elapsed_ms=float("nan")), dict(cost_usd=float("inf"))]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                evaluate(self.index, self.replay | change)
 
     def test_synthetic_replay(self):
         self.assertNotIn("screened", self.base)

@@ -53,12 +53,17 @@ GOMOD 应指向本仓库的 go.mod。若外部工作区干扰构建，在当前�
 
 ```sh
 python -I scripts/doc_index.py --query "项目授权"
+python -I scripts/doc_index.py --blind
 python -I scripts/doc_index.py --evaluate
 python -I -m unittest discover -s scripts -p test_doc_index.py
 ```
 
 脚本扫描 docs 下一级目录中的 Markdown 文件，按井号标题分段，忽略围栏代码。中文按相邻双字匹配，英文按完整词匹配。每个命中词在一节中只计一次。control 将标题和正文都计 1 分，baseline 将标题命中提高到 4 分，同分按路径和行号字符串排序。候选最多 10 条，ref 可定位源文件和行号。corpus 标识换行归一化后的文档快照。
 
-评测使用脚本内固定问题，每题标注一个目标章节。accuracy_at_1 是首条正确比例，recall_at_3 是前三条包含目标的比例。candidate_recall 是目标进入候选集的比例，也是仅重排候选时能达到的召回上限。成本按模型输入和输出 token 总数比较，不计本地 CPU 和耗时。样本小且包含标题近似问法，不能外推到实际流量。
+评测固定 25 题，保留原 11 题并增加 14 个合成口语问法，每题标注一个目标章节。accuracy_at_1 是首条正确比例，recall_at_3 是前三条包含目标的比例。candidate_recall 是目标进入候选集的比例，也是仅重排候选时能达到的召回上限。target_rank 为空表示候选缺失，计入 candidate_misses。排在第 4 到 10 位的计入 ranking_misses_at_3。retrieval_ms 记录整批加权检索和批次生成时间，不含建索引、对照组、回放及进程启动。固定提交、Python 版本和设备后重复运行取中位数。样本小且每题只有一个标注，不能外推到实际流量。
+
+先用 `--blind` 生成只有批次标识、问题和候选的本地 JSON。不要把脚本、语料库或含答案的 `--evaluate` 输出交给初筛方。语料或候选变化后必须重新生成批次。脚本不会发送请求。离线检索没有模型调用费用，真实 Luna 的准确率、时延、用量和费用未测。
 
 如已另行获准并取得 Luna 结果，可用 `python -I scripts/doc_index.py --evaluate --replay luna.json` 在本地比较。仅向初筛方提供每题的 query 和 candidates，避免泄露 expected。回放文件为 UTF-8 JSON，batch 复制自评测输出，绑定语料和有序候选。results 按原顺序每题一项，包含原 query、按优先级选择的 refs 数组（零到三项）和该题实测 tokens 非负整数。缺少用量时不要填零。保留模型版本、提示词和原始计量凭据用于核查，脚本只验证结构和候选归属。单元测试使用合成回放，不代表模型表现。
+
+回放顶层可提供 model（含版本）、elapsed_ms（整批额外初筛毫秒数）、cost_usd（整批实测美元费用）。报告在 measurement 中保留这些值，缺失项显示 null。回放本身的执行时间不能代表模型时延。没有真实计量时不估算收益。
