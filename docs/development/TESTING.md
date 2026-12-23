@@ -85,3 +85,7 @@ python3 -I test_plugin.py dist/linux-preview --approval --check-consent
 
 - **并发测试**默认运行六轮。要在隔离环境运行六十轮五路并发测试，将 `RELAYFINCH_STRESS` 设为 `1`，执行 `go test -count=1 -run '^TestCapacity$' -timeout 15m -v ./cmd/relayfinch`。
 - **真实服务测试**仅限 Windows，默认跳过。它会向 OpenCode Go 发送内容、消耗额度并保留私有样本。仅在获得明确外发授权后将 `RELAYFINCH_LIVE_A12` 设为 `authorized`，执行 `go test -count=1 -run '^TestA12$' -v ./cmd/relayfinch`。请独立检查生成的程序和测试结果。
+
+## 桌面客户端
+
+按[Windows Desktop 隔离验收](DESKTOP.md)区分模拟回归、真实会话与清理结果。
