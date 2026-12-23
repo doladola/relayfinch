@@ -16,6 +16,34 @@ gh issue view 101
 
 [开始脚本](../../scripts/issue-start.ps1)检查开放的 Issue、已有分支和目录，从 origin/main 创建 feat/101-task-scheduler。缺陷用 fix，重构用 refactor。省略参数时为 feat/101-issue。进入输出的目录，按[独立开发环境](ENVIRONMENT.md)选择工作树父目录，任务目录名为 RelayFinch-101。已有任务用 git worktree list 找回原目录。不同工作树不共享未提交文件，也不要复制私有配置或授权。
 
+再次运行 `./scripts/issue-start.ps1 101` 会返回唯一匹配的关联工作树，包括自定义目录。复用不拉取、不切换分支、不清理未提交文件。显式指定的类型或名称必须匹配。分支不唯一、未检出或工作树校验失败时停止，用 `git worktree list` 核对。
+
+## 进入任务工作树后先预检
+
+在任务工作树根目录执行第一条命令。Linux 使用 `python3 -I scripts/dev.py preflight 101`。
+
+```powershell
+./scripts/dev.ps1 preflight 101
+./scripts/dev.ps1 preflight 101 --probe ../probe.json
+```
+
+默认只读检查分支和工作树、会话摘要、工具可发现性与目录写权限。编号不匹配、主克隆或分离 HEAD 会返回错误。writable 只是操作系统提示，不能证明沙箱或 Git 元数据允许写入。缺少 gh 可用 GitHub 连接器，缺少 Go 或 Codex 会影响相应测试。没有 CODEX_THREAD_ID 时仍可独立开发。
+
+预检以命令的当前目录为准。同一分支被多个工作树检出时，启动、预检和清理都会拒绝继续。先用 `git worktree list` 核实各目录中的工作。
+
+第二条可选。将当前会话在该目录刚获得的 relayfinch_probe 结构化结果保存在仓库外，按实际路径替换示例。预检用本机主机名、系统用户、当前会话和工作树核对作用域。只有探测显示委派工具、CLI、密钥和套接字路径可用，自检通过、未暂停、派发启用且许可明确时才列出 delegated，并显示 read-only 或 workspace-write。身份不可用、探测损坏、超过 64 KiB 或不匹配时继续 independent。文件由操作者提供，无法证明真实性或时效。预检不发起委派、不续授，实际操作仍受服务端检查和用户授权约束。
+
+需要留档时显式记录启动或中途事件。仅在用户实际批准后使用 approved。拒绝或阻塞后先停止受影响的操作。
+
+```powershell
+./scripts/dev.ps1 preflight 101 --event start --reason workspace
+./scripts/dev.ps1 preflight 101 --event requested --reason git
+./scripts/dev.ps1 preflight 101 --event approved --reason git
+./scripts/dev.ps1 preflight 101 --event blocked --reason ci
+```
+
+另有 denied 和 resolved。原因可选 workspace、dependency、git、network、delegation 或 ci。写入需要会话 ID 和[本机目录](ENVIRONMENT.md)写权限。每次在 local 下的 state/iterations 创建独立 JSON，包含时间、会话摘要、Issue、分支、提交、目录和预检结果。记录仅供回顾，不存原始会话 ID、探测原文或审批文本，不影响后续权限。无法写入时在交付说明中记录阻塞。
+
 ## 提交和评审
 
 在任务工作树根目录按[测试指南](TESTING.md)验证，检查身份和敏感信息。普通改动保持版本不变。计划发布时先按[版本与发布流程](RELEASE.md)升版，提交后运行 `python -I scripts/version.py`。PR 脚本使用 PATH 中的 Python 3.12+ 填写目标版本和范围。更新已有 PR 时同步修订描述。合并前更新 main 基线，核对最新版本检查和附件范围。合并不会发布。
@@ -46,7 +74,7 @@ git pull --ff-only origin main
 ./scripts/issue-cleanup.ps1 101
 ```
 
-[清理脚本](../../scripts/issue-cleanup.ps1)只处理默认目录和本地分支。已合并 PR 的头提交必须与本地一致。未提交或忽略的文件需先检查。自定义目录通过原工作树管理工具清理。若压缩合并等原因导致 git branch -d 拒绝删除，保留分支并人工核对。远端分支按仓库设置处理。
+[清理脚本](../../scripts/issue-cleanup.ps1)只处理默认目录和本地分支。Issue 必须已关闭，同仓库已合并 PR 的源分支和头提交必须与本地一致。清理前停止并发写入。脚本在删除前再次检查路径、分支、提交和文件，遇到未提交或忽略的文件、assume-unchanged 或 skip-worktree 标记会停止。自定义目录通过原工作树管理工具清理。若压缩合并等原因导致 git branch -d 拒绝删除，保留分支并人工核对。远端分支按仓库设置处理。
 
 ## 离线回归
 

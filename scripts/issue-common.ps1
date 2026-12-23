@@ -7,8 +7,36 @@ function Invoke-Checked {
 
 function Get-IssueBranch {
     $branches = @(Invoke-Checked git branch --format='%(refname:short)' --list "feat/$Issue-*" "fix/$Issue-*" "refactor/$Issue-*")
-    if ($branches.Count -ne 1) { throw "Expected one local branch for #$Issue" }
+    if ($branches.Count -ne 1 -or $branches[0] -cnotmatch "^(feat|fix|refactor)/$Issue-[a-z0-9]+(-[a-z0-9]+)*$") {
+        throw "Expected one local branch for #$Issue"
+    }
     $branches[0]
+}
+
+function Assert-TreePath($path) {
+    foreach ($item in @((Split-Path $path), $path)) {
+        if ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Redirected worktree path: $item"
+        }
+    }
+}
+
+function Get-IssueTree($branch) {
+    # %(worktreepath) only reports one path even for multiple checkouts.
+    $entries = @(Invoke-Checked git worktree list --porcelain)
+    if (@($entries -ceq "branch refs/heads/$branch").Count -ne 1) {
+        throw 'Expected exactly one checkout of the issue branch'
+    }
+    $path = Invoke-Checked git -c core.quotePath=false branch --format='%(worktreepath)' --list $branch
+    if (!$path -or $path -eq $mainTree) { throw 'Expected a linked worktree' }
+    Assert-TreePath $path
+    $common = Invoke-Checked git rev-parse --path-format=absolute --git-common-dir
+    if ((Invoke-Checked git -C $path rev-parse --path-format=absolute --git-common-dir) -cne $common -or
+        (Invoke-Checked git -C $path rev-parse --show-toplevel) -cne $path -or
+        (Invoke-Checked git -C $path branch --show-current) -cne $branch) {
+        throw 'Wrong worktree'
+    }
+    $path
 }
 
 function Assert-OpenIssue {
