@@ -1,5 +1,9 @@
 # 从 Issue 到 PR
 
+在源码仓库中可请求「用 $relayfinch-dev 设计开发 Issue #10」。[开发 Skill](../../.agents/skills/relayfinch-dev/SKILL.md) 随源码提供，无需安装插件。未发现 Skill 时直接读取该文件。启动时说明范围，合并和安装由维护者决定，正式发布另需明确授权。
+
+等待 CI 时，[等待脚本](../../scripts/wait_ci.py) 使用已登录的 gh，最多等待 40 分钟，输出提交、状态和运行链接。仅退出 0 表示指定运行及两个原生作业成功。它不判断合并权限或发布资格。没有 gh 时依赖 Actions 通知，恢复后重新核对当前提交。
+
 先查找现有 Issue。新需求在 GitHub 选择功能、缺陷或重构表单，写清背景、范围、非目标、验收标准、测试和依赖。一次只处理一个 Issue，其他需求另开。表单和 PR 模板随合并到默认分支生效。
 
 ## 开始
@@ -79,5 +83,7 @@ git pull --ff-only origin main
 [清理脚本](../../scripts/issue-cleanup.ps1)只处理默认目录和本地分支。Issue 必须已关闭，同仓库已合并 PR 的源分支和头提交必须与本地一致。清理前停止并发写入。脚本在删除前再次检查路径、分支、提交和文件，遇到未提交或忽略的文件、assume-unchanged 或 skip-worktree 标记会停止。自定义目录通过原工作树管理工具清理。若压缩合并等原因导致 git branch -d 拒绝删除，保留分支并人工核对。远端分支按仓库设置处理。
 
 ## 离线回归
+
+用 `python -I -m unittest discover -s scripts` 和下方 PowerShell 回归分段演练。正常路径覆盖建工作树、提交 PR、[等待 PR 和 main 检查](../../scripts/test_wait_ci.py)、合并清理、[模拟发布](../../scripts/test_release.py)和[安装确认](../../scripts/test_recover.py)。故障路径覆盖运行超时、过期 PR、安装中断和备份工具恢复。再在任务工作树不传 probe 运行 `./scripts/dev.ps1 preflight 10`（替换编号），确认 independent 可用。各段使用独立夹具，不触发真实发布或安装。
 
 运行 `pwsh -NoProfile -File scripts/test-issue.ps1`。测试使用临时本地 Git 远端和模拟的 GitHub CLI，覆盖创建、重复请求、分支和文件保护、合并校验及清理。
