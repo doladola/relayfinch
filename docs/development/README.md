@@ -44,3 +44,19 @@ GOMOD 应指向本仓库的 go.mod。若外部工作区干扰构建，在当前�
 用小范围的复现用例说明问题，在提交说明中记录行为变化、兼容性与测试结果。用户看得见的变化同步更新对应的[插件手册](../user/PLUGIN.md)或[命令行手册](../user/CLI.md)。涉及数据外发、写入权限或成本的改动应明确说明默认行为和撤销方式。
 
 报告问题时只提供最小复现、版本和脱敏错误。不要在公开问题中粘贴原始账本、配置、请求体或会话日志。疑似凭证暴露时先停止共享，并通过维护者确认的私密渠道报告。
+
+## 离线检索与初筛评估
+
+在仓库根目录运行 [章节检索脚本](../../scripts/doc_index.py)。只需要 Python 3.12 标准库，进程退出后不保留索引。脚本不调用模型，也没有网络请求。
+
+```sh
+python -I scripts/doc_index.py --query "项目授权"
+python -I scripts/doc_index.py --evaluate
+python -I -m unittest discover -s scripts -p test_doc_index.py
+```
+
+脚本扫描 docs 下一级目录中的 Markdown 文件，按井号标题分段，忽略围栏代码。中文按相邻双字匹配，英文按完整词匹配。每个命中词在一节中只计一次。control 将标题和正文都计 1 分，baseline 将标题命中提高到 4 分，同分按路径和行号字符串排序。候选最多 10 条，ref 可定位源文件和行号。corpus 标识换行归一化后的文档快照。
+
+评测使用脚本内固定问题，每题标注一个目标章节。accuracy_at_1 是首条正确比例，recall_at_3 是前三条包含目标的比例。candidate_recall 是目标进入候选集的比例，也是仅重排候选时能达到的召回上限。成本按模型输入和输出 token 总数比较，不计本地 CPU 和耗时。样本小且包含标题近似问法，不能外推到实际流量。
+
+如已另行获准并取得 Luna 结果，可用 `python -I scripts/doc_index.py --evaluate --replay luna.json` 在本地比较。仅向初筛方提供每题的 query 和 candidates，避免泄露 expected。回放文件为 UTF-8 JSON，batch 复制自评测输出，绑定语料和有序候选。results 按原顺序每题一项，包含原 query、按优先级选择的 refs 数组（零到三项）和该题实测 tokens 非负整数。缺少用量时不要填零。保留模型版本、提示词和原始计量凭据用于核查，脚本只验证结构和候选归属。单元测试使用合成回放，不代表模型表现。
