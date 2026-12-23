@@ -286,6 +286,10 @@ func TestMCPOfflineBoundary(t *testing.T) {
 			if x.Deadline-x.Created != 1800 || x.WrapUpStage != 0 {
 				t.Fatal("unexpected deadline or premature wrap-up")
 			}
+			if x.Timing == nil || !x.Timing.Complete || x.Timing.ObservedMS <= 0 ||
+				x.Timing.ObservedMS != x.Timing.StartupMS+x.Timing.SendMS+x.Timing.ToolMS+x.Timing.ReasoningMS+x.Timing.UnattributedMS {
+				t.Fatalf("incomplete or overlapping timing: %+v", x.Timing)
+			}
 			if x.State != "completed" || !evidence.Load() || calls.Load() != 2 || exists(filepath.Join(f.work, "..", "outside")) || exists(inside) != write || len(x.Evidence) != 1 || x.Evidence[0]["exit"] != float64(0) || x.Evidence[0]["status"] != "completed" {
 				t.Fatal(x.State, x.Reason, x.Evidence, evidence.Load(), calls.Load())
 			}

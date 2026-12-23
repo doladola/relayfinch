@@ -22,8 +22,9 @@ type task struct {
 	Baseline, Cumulative                                                                 obj
 	Usage                                                                                obj
 	Evidence                                                                             []obj
-	FirstWriteSeconds                                                                    *int64 `json:",omitempty"`
-	WrapUpStage                                                                          int    `json:",omitempty"`
+	Timing                                                                               *phaseTiming `json:",omitempty"`
+	FirstWriteSeconds                                                                    *int64       `json:",omitempty"`
+	WrapUpStage                                                                          int          `json:",omitempty"`
 	Created, Finished, Deadline                                                          int64
 	PID, Server                                                                          int
 	Birth, ServerBirth, Socket                                                           string
@@ -231,7 +232,7 @@ func list(unread bool) []obj {
 		m["Event"] = event
 		m["Review"] = result
 		m["Note"] = note
-		for _, k := range []string{"Socket", "ServerBirth", "Birth", "PID", "Server", "Baseline", "Cumulative", "Evidence", "Config"} {
+		for _, k := range []string{"Socket", "ServerBirth", "Birth", "PID", "Server", "Baseline", "Cumulative", "Evidence", "Timing", "Config"} {
 			delete(m, k)
 		}
 		out = append(out, m)

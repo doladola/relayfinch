@@ -57,6 +57,8 @@ func (t *task) supervise(prompt string) {
 	t.claim()
 	if recovering {
 		t.Reason = ""
+	} else {
+		t.Timing = newPhaseTiming(time.Now())
 	}
 	defer func() {
 		if e := recover(); e != nil {
@@ -132,6 +134,7 @@ func (t *task) supervise(prompt string) {
 	t.activity("sending")
 	t.save(false)
 	message := workerPrompt(t, prompt, runtime.GOOS)
+	t.Timing.observe(time.Now(), "send", "", "")
 	start := r.call("turn/start", obj{"threadId": id, "effort": t.Effort, "input": []obj{{"type": "text", "text": message}}})
 	afterSend(r)
 	t.watch(r, start)
@@ -154,6 +157,7 @@ func (t *task) watch(r *rpc, start int) {
 		select {
 		case m := <-r.messages:
 			if m == nil {
+				t.Timing.observe(time.Now(), "disconnect", "", "")
 				time.Sleep(100 * time.Millisecond)
 				require(start != -1, "proxy_lost")
 				t.recoverLive(filepath.Join(root, "homes", t.Home))
@@ -182,6 +186,7 @@ func (t *task) watch(r *rpc, start int) {
 				t.started(sub(p, "turn"))
 			case "item/started":
 				it := sub(p, "item")
+				t.Timing.observe(time.Now(), "start", str(it, "type"), str(it, "id"))
 				switch str(it, "type") {
 				case "commandExecution":
 					writeTracker.commandStarted(it)
@@ -199,6 +204,7 @@ func (t *task) watch(r *rpc, start int) {
 			case "item/completed":
 				t.activity("model")
 				it := sub(p, "item")
+				t.Timing.observe(time.Now(), "end", str(it, "type"), str(it, "id"))
 				switch it["type"] {
 				case "agentMessage":
 					output = str(it, "text")
@@ -220,7 +226,12 @@ func (t *task) watch(r *rpc, start int) {
 				}
 			case "turn/completed":
 				turn := sub(p, "turn")
+				if t.Turn == "" {
+					// A terminal event alone cannot establish when the worker started.
+					t.Timing.observe(time.Now(), "disconnect", "", "")
+				}
 				t.started(turn)
+				t.Timing.observe(time.Now(), "finish", "", "")
 				t.State = str(turn, "status")
 				if t.State == "completed" {
 					t.deliver(output)
@@ -275,6 +286,7 @@ func (t *task) started(turn obj) {
 	id := str(turn, "id")
 	require(id != "" && (t.Turn == "" || id == t.Turn), "turn_mismatch")
 	if t.Turn == "" {
+		t.Timing.observe(time.Now(), "ack", "", "")
 		t.Turn = id
 		t.Phase = "acknowledged"
 		t.State = "running"

@@ -31,6 +31,9 @@ func TestLostAck(t *testing.T) {
 	args := []string{"run", "--request-id", "r", "hello"}
 	id := str(unpack(f.run(args...)), "task")
 	x := f.wait(id)
+	if x.Timing == nil || x.Timing.Complete {
+		t.Fatalf("lost acknowledgement must retain only partial timing: %+v", x.Timing)
+	}
 	if x.State != "completed" || str(unpack(f.run(args...)), "task") != id || n.Load() != 1 {
 		t.Fatal(x.State, x.Reason, n.Load())
 	}
