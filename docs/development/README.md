@@ -5,6 +5,7 @@
 | 目标 | 从这里开始 |
 | --- | --- |
 | 新会话定位任务、核对版本和丢失的回执 | [跨会话恢复](RESUME.md) |
+| 用 RelayFinch 开发自身 | [单次委派自举](WORKFLOW.md#单次委派自举) · [可验证交付](ARCHITECTURE.md#可验证交付) |
 | 创建 Issue、隔离工作树、提交 PR 和清理 | [Issue 开发流程](WORKFLOW.md) |
 | 修改任务执行、权限或恢复行为 | [架构与设计决策](ARCHITECTURE.md) |
 | 复现问题、运行回归 | [自动化离线回归](TESTING.md#自动化离线回归) · [测试指南](TESTING.md) · [验证范围和沙箱排查](VALIDATION.md) |
