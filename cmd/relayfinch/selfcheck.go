@@ -102,6 +102,9 @@ func probeTurn(name string) (obj, bool) {
 	baseURL = srv.URL
 	t, _ := reserve(uid(), "", "", name, "offline check", "", false)
 	t.supervise("offline check")
+	if t.State == "completed" {
+		require(t.Delivery == "valid" && t.Summary == "fixture", "invalid_fixture_delivery")
+	}
 	inside := filepath.Join(workspace, "inside")
 	artifact := !exists(inside)
 	if write {

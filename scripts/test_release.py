@@ -2,12 +2,16 @@
 import io
 import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
+import package_release
 import release as rf
 import version
 
@@ -81,6 +85,21 @@ class FakeGitHub:
         assert release_id == 3
         self.writes.append(name)
         self.assets.append(dict(name=name, state="uploaded", size=len(data), digest="sha256:" + rf.sha(data)))
+
+
+class UpgradeGateTests(unittest.TestCase):
+    def test_failed_upgrade_prevents_export(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            verified = base / "verified"
+            verified.mkdir()
+            output = base / "export"
+            with patch.object(package_release, "PY", [sys.executable, "-I", "-c", "raise SystemExit(17)"]):
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    package_release.export_verified(base / "market", verified, [], output)
+                self.assertEqual(failure.exception.returncode, 17)
+            self.assertFalse((verified / "SHA256SUMS").exists())
+            self.assertFalse(output.exists())
 
 
 class PromotionTests(unittest.TestCase):
