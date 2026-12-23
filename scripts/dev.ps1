@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][ValidateSet('setup','status','doctor','preflight','resume')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('setup','status','doctor','preflight','resume','metrics')][string]$Action,
       [Parameter(ValueFromRemainingArguments)][string[]]$Options)
 $ErrorActionPreference = 'Stop'
 $entry = Join-Path $PSScriptRoot 'dev.py'

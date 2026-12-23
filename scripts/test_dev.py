@@ -106,6 +106,40 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(len(list((self.base / "local/state/iterations").iterdir())), 2)
         self.assertEqual(dev.git(tree, "status", "--porcelain"), "")
 
+    def test_metrics_cli(self):
+        main = self.clone()
+        dev.git(main, "remote", "add", "origin", "https://github.com/example/test.git")
+        tree = self.base / "custom tree"
+        dev.git(main, "worktree", "add", "-b", "feat/7-topic", str(tree))
+        iteration = "a" * 32
+        directory = self.base / "local/state/iterations"
+        command = [sys.executable, "-I", dev.__file__]
+        query = command + ["metrics", "7", "--iteration-id", iteration]
+        record = command + ["preflight", "7", "--reason", "delegation", "--event"]
+        with patch.dict("os.environ", CODEX_THREAD_ID="synthetic"):
+            subprocess.check_output(query, cwd=tree)
+            for invalid in [
+                ["finish"], ["start", "--iteration-id", "../bad"],
+                ["usage", "--iteration-id", iteration, "--source", "codex", "--tokens", "-1"],
+                ["usage", "--iteration-id", iteration, "--tokens", "2"],
+                ["approved", "--iteration-id", iteration, "--tokens", "2"],
+            ]:
+                self.assertEqual(subprocess.run(record + invalid, cwd=tree, capture_output=True).returncode, 2)
+            self.assertFalse(directory.exists())
+            for event in [["start"], ["denied"], ["usage", "--source", "relayfinch", "--tokens", "12"], ["finish"]]:
+                result = subprocess.check_output(record + event + ["--iteration-id", iteration], cwd=tree)
+                self.assertTrue(json.loads(result)["recorded"])
+        before = {p: p.read_bytes() for p in directory.iterdir()}
+        self.assertEqual(len(before), 4)
+        summary = json.loads(subprocess.check_output(query, cwd=tree))
+        self.assertEqual(summary["issue"], 7)
+        self.assertEqual(summary["events"]["denied"], 1)
+        self.assertIsNotNone(summary["wall_seconds"])
+        self.assertIsNone(summary["usage"]["codex"])
+        self.assertEqual(summary["usage"]["relayfinch"], 12)
+        self.assertEqual(before, {p: p.read_bytes() for p in directory.iterdir()})
+        self.assertEqual(dev.git(tree, "status", "--porcelain"), "")
+
     def test_existing_clone_conflict(self):
         root = self.clone("RelayFinch")
         local = self.base / "RelayFinch-local"

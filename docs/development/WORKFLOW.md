@@ -50,6 +50,24 @@ gh issue view 101
 
 另有 denied 和 resolved。原因可选 workspace、dependency、git、network、delegation、ci、state、installation、review 或 release。写入需要会话 ID 和[本机目录](ENVIRONMENT.md)写权限。每次在 local 下的 state/iterations 创建独立 JSON，包含时间、会话摘要、Issue、分支、提交、目录摘要和事件类别。记录仅供回顾，不存原始会话 ID、探测原文或审批文本，不影响后续权限。无法写入时在交付说明中记录阻塞。
 
+### 回顾一次迭代
+
+需要统计时，在 Issue 工作树生成一个迭代编号。跨会话继续时沿用原编号，另一次迭代重新生成。记录沿用预检的会话和本地写入要求。检查每次记录的 `recorded`，保留编号供交接。
+
+```powershell
+$iteration = [guid]::NewGuid().ToString('N')
+./scripts/dev.ps1 preflight 101 --iteration-id $iteration --event start --reason workspace
+```
+
+实际发生的人工申请、批准、拒绝、阻塞、解除分别用 `requested`、`approved`、`denied`、`blocked`、`resolved` 记录，带同一 `--iteration-id` 和对应原因。自动放行不能计作人工批准。仅在获准记录实测用量时使用 `--event usage --source relayfinch --tokens N`，将 N 换成这次新增的实测 Token 数，另加原因和迭代编号。来源可选 `relayfinch` 或 `codex`。不同来源有重叠时不能相加。每次写入生成新事件，回执不明先核对，重复录入累计值会多算。
+
+```powershell
+./scripts/dev.ps1 preflight 101 --iteration-id $iteration --event finish --reason review
+./scripts/dev.ps1 metrics 101 --iteration-id $iteration
+```
+
+也可直接运行 `python -I scripts/dev.py metrics 101 --iteration-id $iteration`。查询只读，按仓库、Issue、工作树、分支和迭代汇总，跨提交和会话，忽略未标记的旧记录。同一事件 ID 只计一次，内容冲突则整组舍弃并计入 `conflicting_ids`。只统计已记录的事件和阻塞原因。仅有一对有效且顺序正确的起止时间时，`wall_seconds` 给出包含等待的经过秒数。耗时或分来源用量未知时显示 `null`，实测零保留为 0。用量范围 `recorded_events_only` 仅含显式录入值，工具不会读取模型账本或核实计量来源。
+
 ## 单次委派自举
 
 先让一个 Worker 在真实 Issue 中承担主要实现和测试。沿用一个 Issue、一个工作树、一个 PR。用 [可验证交付](ARCHITECTURE.md#可验证交付)划定最小行为单元。主控不必先写出解法，不额外搭建常驻环境。
