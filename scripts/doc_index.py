@@ -7,6 +7,7 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+from statistics import median
 from time import perf_counter_ns
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +113,20 @@ def metrics(rows, field, tokens):
     }
 
 
+def candidate_recall(rows):
+    return 1 - sum(row["target_rank"] is None for row in rows) / len(rows)
+
+
+def group_summary(rows):
+    summary = metrics(rows, "baseline", 0)
+    return {
+        "count": len(rows),
+        "accuracy_at_1": summary["accuracy_at_1"],
+        "recall_at_3": summary["recall_at_3"],
+        "candidate_recall": candidate_recall(rows),
+    }
+
+
 def blind_batch(index):
     rows = [dict(query=query, candidates=index.search(query)) for query, _, _ in CASES]
     inputs = [(r["query"], r["candidates"]) for r in rows]
@@ -119,10 +134,21 @@ def blind_batch(index):
     return dict(batch=key, rows=rows)
 
 
-def evaluate(index, replay=None):
-    start = perf_counter_ns()
-    report = blind_batch(index)
-    report["retrieval_ms"] = (perf_counter_ns() - start) / 1e6
+def evaluate(index, replay=None, repeat=1):
+    if type(repeat) is not int or not 1 <= repeat <= 100:
+        raise ValueError("repeat must be an integer from 1 to 100")
+    timings = []
+    report = None
+    for _ in range(repeat):
+        start = perf_counter_ns()
+        current = blind_batch(index)
+        timings.append((perf_counter_ns() - start) / 1e6)
+        if report is None:
+            report = current
+        elif current["batch"] != report["batch"]:
+            raise ValueError("batch changed between repeats")
+    report["retrieval_ms"] = median(timings)
+    report["repeat"] = repeat
     rows = report["rows"]
     for row, (_, path, title) in zip(rows, CASES, strict=True):
         matches = [ref for ref, label in index.labels.items() if label == ("docs/" + path, title)]
@@ -136,10 +162,14 @@ def evaluate(index, replay=None):
         row["control"] = [item["ref"] for item in control[:3]]
     report["control"] = metrics(rows, "control", 0)
     ranks = [row["target_rank"] for row in rows]
-    report["candidate_recall"] = 1 - ranks.count(None) / len(rows)
+    report["candidate_recall"] = candidate_recall(rows)
     report["candidate_misses"] = ranks.count(None)
     report["ranking_misses_at_3"] = sum(rank is not None and rank > 3 for rank in ranks)
     report["baseline"] = metrics(rows, "baseline", 0)
+    report["groups"] = {
+        "original": group_summary(rows[:11]),
+        "added": group_summary(rows[11:]),
+    }
     if replay is None:
         return report
     if not isinstance(replay, dict) or replay.get("batch") != report["batch"]:
@@ -182,9 +212,14 @@ def main():
     mode.add_argument("--evaluate", action="store_true")
     mode.add_argument("--blind", action="store_true", help="export only the batch and retrieval inputs")
     parser.add_argument("--replay", type=Path)
+    parser.add_argument("--repeat", type=int, metavar="N")
     args = parser.parse_args()
     if args.replay and not args.evaluate:
         parser.error("--replay requires --evaluate")
+    if args.repeat is not None and not args.evaluate:
+        parser.error("--repeat requires --evaluate")
+    if args.repeat is not None and not 1 <= args.repeat <= 100:
+        parser.error("--repeat must be between 1 and 100")
     try:
         index = Index(ROOT)
         if args.blind:
@@ -194,7 +229,7 @@ def main():
             replay = json.loads(args.replay.read_text(encoding="utf-8")) if args.replay else None
             if args.replay and replay is None:
                 raise ValueError("empty replay")
-            report = evaluate(index, replay)
+            report = evaluate(index, replay, repeat=1 if args.repeat is None else args.repeat)
         else:
             report = dict(query=args.query, candidates=index.search(args.query))
         print(json.dumps(dict(corpus=index.digest, **report), ensure_ascii=False, indent=2))
