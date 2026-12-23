@@ -2,6 +2,10 @@
 
 先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、Python 3.12 和原生 Codex CLI。
 
+## 跨会话恢复
+
+运行 `python -I -m unittest discover -s scripts` 与 `pwsh -NoProfile -File scripts/test-issue.ps1`。使用临时仓库、模拟 GitHub 和合成安装状态。手工验收时在新的 GUI 工作树执行[恢复查询](RESUME.md)，核对分离 HEAD、已有任务、远端 SHA、版本差异及无插件和状态不可写时的降级。确认未创建文件、未执行重试或授权。
+
 ## 自动化离线回归
 
 [GitHub Actions 工作流](../../.github/workflows/offline.yml) 在推送到 `main`、提交拉取请求或手动触发时运行。Windows Server 2025 和 Ubuntu 22.04 分别运行原生 amd64 测试，一端失败不会取消另一端。工作流只有仓库内容读取权限，不需要模型密钥。每个作业限时 25 分钟。

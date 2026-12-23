@@ -4,6 +4,8 @@
 
 ## 开始
 
+中断后先按[跨会话恢复](RESUME.md)核对现有工作树、远端和未确认操作，再决定是否需要重新开始。
+
 在普通克隆的仓库根目录使用 PowerShell 7、Git 和已登录的 GitHub CLI。origin 指向 github.com 上同一仓库的 SSH 或 HTTPS 地址，主分支为 main。示例编号 101 和名称需按实际任务替换。
 
 ```powershell
@@ -42,7 +44,7 @@ gh issue view 101
 ./scripts/dev.ps1 preflight 101 --event blocked --reason ci
 ```
 
-另有 denied 和 resolved。原因可选 workspace、dependency、git、network、delegation 或 ci。写入需要会话 ID 和[本机目录](ENVIRONMENT.md)写权限。每次在 local 下的 state/iterations 创建独立 JSON，包含时间、会话摘要、Issue、分支、提交、目录和预检结果。记录仅供回顾，不存原始会话 ID、探测原文或审批文本，不影响后续权限。无法写入时在交付说明中记录阻塞。
+另有 denied 和 resolved。原因可选 workspace、dependency、git、network、delegation、ci、state、installation、review 或 release。写入需要会话 ID 和[本机目录](ENVIRONMENT.md)写权限。每次在 local 下的 state/iterations 创建独立 JSON，包含时间、会话摘要、Issue、分支、提交、目录摘要和事件类别。记录仅供回顾，不存原始会话 ID、探测原文或审批文本，不影响后续权限。无法写入时在交付说明中记录阻塞。
 
 ## 提交和评审
 

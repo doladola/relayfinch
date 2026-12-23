@@ -10,6 +10,8 @@
 
 先看 status，核对路径后再执行 setup。对普通克隆及其关联工作树，脚本从共享 Git 目录定位主仓库。setup 仅补目录，保留已有文件，拒绝路径冲突、符号链接和 Windows 目录联接。无需安装或启动 RelayFinch。不会下载依赖、登录、启用 Hook、读取账本或请求项目授权。
 
+[恢复入口](RESUME.md)默认只读。local/state 无写权限时仍可使用 Git 和 GitHub，不必调整 GUI 来源或运行 setup。
+
 ## 布局
 
 全新环境可在空的项目父目录中运行 `git clone git@github.com:doladola/relayfinch.git main`，进入 main 后执行上述步骤。以主克隆的**目录名**选择布局。
