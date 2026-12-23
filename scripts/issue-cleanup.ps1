@@ -20,7 +20,7 @@ function Get-CleanupTip {
 $tip = Get-CleanupTip
 $record = Invoke-Checked gh api "repos/$repo/issues/$Issue" | ConvertFrom-Json
 if ($record.pull_request -or $record.state -cne 'closed') { throw 'Expected a closed issue' }
-$merged = Invoke-Checked gh pr list --repo $repo --head $branch --base main --state merged --json headRefName,headRefOid,isCrossRepository | ConvertFrom-Json
+$merged = Invoke-Checked gh pr list --repo $repo --head $branch --base main --state merged --json 'headRefName,headRefOid,isCrossRepository' | ConvertFrom-Json
 if (!($merged | Where-Object { $_.isCrossRepository -is [bool] -and !$_.isCrossRepository -and
             $_.headRefName -ceq $branch -and $_.headRefOid -ceq $tip })) {
     throw 'No merged PR for this exact commit'
