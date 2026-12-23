@@ -13,7 +13,7 @@ from urllib.parse import quote
 BRANCH = r"(?:feat|fix|refactor)/([1-9][0-9]*)-[a-z0-9]+(?:-[a-z0-9]+)*"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 EVENTS = ("start", "requested", "approved", "denied", "blocked", "resolved",
-          "checkpoint", "operation", "reconciliation")
+          "checkpoint", "operation", "reconciliation", "finish", "usage")
 PHASES = ("design", "implementation", "verification", "review", "handoff")
 OPERATIONS = ("push", "pr", "install", "dispatch", "release")
 RESULTS = ("unknown", "confirmed", "failed", "conflict")

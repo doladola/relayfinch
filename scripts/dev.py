@@ -140,6 +140,20 @@ def current_thread():
     return os.getenv("CODEX_THREAD_ID")
 
 
+def validate_iteration(value):
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{32}", value):
+        raise ValueError("Expected a 32-character lowercase hex iteration ID")
+
+
+def metrics(root, issue, iteration_id):
+    validate_iteration(iteration_id)
+    root = root.resolve()
+    branch = preflight(root, issue)["branch"]
+    directory = Path(inspect_layout(root)["local"]) / "state/iterations"
+    summarize = runpy.run_path(str(ROOT / "scripts/metrics.py"))["summarize"]
+    return summarize(directory, RESUME["repository"](root, git), issue, root, branch, iteration_id)
+
+
 def preflight(root, issue, probe=None, event=None, reason=None, details=None):
     root = root.resolve()
     metadata = Path(git(root, "rev-parse", "--absolute-git-dir"))
@@ -165,9 +179,18 @@ def preflight(root, issue, probe=None, event=None, reason=None, details=None):
         if not thread or not event or not reason:
             raise ValueError("Recording requires CODEX_THREAD_ID, event and reason")
         details = details or {}
-        expected = ({"phase"} if event == "checkpoint" else
+        iteration = details.get("iteration_id")
+        if iteration is not None or event in ("finish", "usage"):
+            validate_iteration(iteration)
+        expected = ({"source", "tokens"} if event == "usage" else
+                    {"phase"} if event == "checkpoint" else
                     {"operation", "operation_id", "result"} if event in ("operation", "reconciliation")
                     else set())
+        if iteration is not None:
+            expected.add("iteration_id")
+        if event == "usage" and (details.get("source") not in ("relayfinch", "codex")
+                                or type(details.get("tokens")) is not int or details["tokens"] < 0):
+            raise ValueError("Expected a measured token count and source")
         if set(details) != expected or ("operation_id" in details and
                                         not re.fullmatch("[a-f0-9]{32}", details["operation_id"])):
             raise ValueError("Invalid event fields")
@@ -197,6 +220,9 @@ def main():
     resume.add_argument("issue", type=int, nargs="?")
     resume.add_argument("--remote", action="store_true")
     resume.add_argument("--probe", type=Path)
+    summary = commands.add_parser("metrics")
+    summary.add_argument("issue", type=int)
+    summary.add_argument("--iteration-id", required=True)
     check = commands.add_parser("preflight")
     check.add_argument("issue", type=int)
     check.add_argument("--probe", type=Path)
@@ -207,17 +233,23 @@ def main():
     check.add_argument("--operation", choices=RESUME["OPERATIONS"])
     check.add_argument("--operation-id")
     check.add_argument("--result", choices=RESUME["RESULTS"])
+    check.add_argument("--iteration-id")
+    check.add_argument("--source", choices=("relayfinch", "codex"))
+    check.add_argument("--tokens", type=int)
     args = parser.parse_args()
     action = args.action
     try:
         if sys.version_info < (3, 12):
             raise ValueError("Python 3.12+ required")
         if action == "preflight":
-            fields = {key: vars(args)[key] for key in ("phase", "operation", "operation_id", "result")
+            fields = {key: vars(args)[key] for key in ("phase", "operation", "operation_id", "result",
+                                                       "iteration_id", "source", "tokens")
                       if vars(args)[key] is not None}
             if fields and not args.event:
                 raise ValueError("Event required")
             report = preflight(Path.cwd(), args.issue, args.probe, args.event, args.reason, fields)
+        elif action == "metrics":
+            report = metrics(Path.cwd(), args.issue, args.iteration_id)
         elif action == "resume":
             report = RESUME["resume"](Path.cwd(), args, git, inspect_layout,
                                       delegation, current_thread())
