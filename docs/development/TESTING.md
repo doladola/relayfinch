@@ -16,6 +16,12 @@
 
 检查每条命令的 `$LASTEXITCODE`。入口用法错误返回 2，缺工具或启动失败返回 127 并输出 `worker-test:` 诊断，启动后透传工具退出码。确认 gofmt 没有列出文件、测试确实匹配并执行。合成测试需要 PowerShell 7 和 .NET Framework 的 csc，跳过需单独报告。
 
+## Windows 插件包安装回归
+
+Windows 的 `ci.py prepare` 还会在 Codex 压缩包旁下载 [CPython 3.14.11 的 Windows x64 嵌入包](https://www.python.org/downloads/release/python-31411/)。请使用新目录，保留两个文件。下载和离线打包时均核对 [embedded.py](../../scripts/embedded.py) 中固定的 SHA-256。仅 Windows 插件 ZIP 包含运行时和许可文件。包内 `market_digest` 用来检查解压后的内容，用户仍须从可信来源核对整个 ZIP。
+
+Windows 作业用独立短路径 Home 和精简 PATH，从解压后入口执行状态查询、安装与撤销。合成测试覆盖 CLI 查找、占用拒绝、损坏包、确认、升级中断和回退。发布前仍需人工检查双击菜单、真实 Desktop 新会话的确认提示和关闭客户端后的恢复体验。不要在日常工作账号运行安装回归。
+
 ## 跨会话恢复
 
 运行 `python -I -m unittest discover -s scripts` 与 `pwsh -NoProfile -File scripts/test-issue.ps1`。使用临时仓库、模拟 GitHub 和合成安装状态。手工验收时在新的 GUI 工作树执行[恢复查询](RESUME.md)，核对分离 HEAD、已有任务、远端 SHA、版本差异及无插件和状态不可写时的降级。确认未创建文件、未执行重试或授权。

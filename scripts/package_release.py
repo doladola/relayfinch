@@ -1,4 +1,5 @@
 """Build from tracked sources and test both archives before exporting either."""
+import argparse
 import hashlib
 import json
 import os
@@ -9,6 +10,14 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+
+
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import embedded
+import recover
 
 
 SYSTEM = "windows" if os.name == "nt" else "linux"
@@ -48,8 +57,19 @@ def notices(src):
     return "\n\n".join(result)
 
 
-def package(tmp, output):
-    inputs = ["go.mod", "go.sum", "version.go", "cmd", "plugin", "skill", "build_plugin.py", "LICENSE", "docs/user"]
+def source_inputs(system):
+    inputs = ["go.mod", "go.sum", "version.go", "cmd", "plugin", "skill", "build_plugin.py",
+              "LICENSE", "docs/user"]
+    if system == "windows":
+        inputs.extend(["scripts/RelayFinch.cmd", "scripts/windows_setup.py", "scripts/recover.py"])
+    return inputs
+
+
+def package(tmp, output, runtime=None):
+    if SYSTEM == "windows":
+        require(runtime is not None, "Windows packaging requires --runtime embedded Python archive")
+        runtime = embedded.verify(runtime)
+    inputs = source_inputs(SYSTEM)
     # Exclude local binaries, caches, credentials and untracked project files.
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     subprocess.run(["git", "diff", "--exit-code", "--quiet", revision, "--", *inputs], check=True)
@@ -67,6 +87,12 @@ def package(tmp, output):
     plugin = tmp / "plugin"
     subprocess.run([*PY, "build_plugin.py", SYSTEM, plugin / "market"], cwd=src, check=True)
     shutil.copy2(src / "build_plugin.py", plugin)
+    market_digest = None
+    if SYSTEM == "windows":
+        for name in ("RelayFinch.cmd", "windows_setup.py", "recover.py"):
+            shutil.copy2(src / "scripts" / name, plugin / name)
+        embedded.unpack(runtime, plugin / "runtime")
+        market_digest = recover.fingerprint(plugin / "market")
     server = plugin / "market/plugins/relayfinch"
     spec = json.loads((server / "mcp.json").read_text())["mcpServers"]["relayfinch"]
     require(spec["command"] == "./bin/" + EXE and spec["args"] == ["mcp"]
@@ -86,9 +112,16 @@ def package(tmp, output):
         target = "[Skill](../../relayfinch/SKILL.md)" if folder == cli else "Skill"
         manual.write_text(manual.read_text(encoding="utf8").replace(link, target), encoding="utf8")
         (folder / "THIRD_PARTY_NOTICES.txt").write_text(third_party, encoding="utf8")
-        (folder / "BUILD.json").write_text(json.dumps(dict(info, kind=kind), indent=2), encoding="utf8")
-        start = (f"运行 `./relayfinch/bin/{EXE} doctor`，详见 [CLI 手册](docs/user/CLI.md)。"
-                 if folder == cli else "按[插件手册](docs/user/PLUGIN.md)的预编译包步骤运行 `prepare`，再安装生成的本机市场。")
+        manifest = dict(info, kind=kind)
+        if kind == "plugin" and market_digest is not None:
+            manifest["market_digest"] = market_digest
+        (folder / "BUILD.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
+        if folder == cli:
+            start = f"运行 `./relayfinch/bin/{EXE} doctor`，详见 [CLI 手册](docs/user/CLI.md)。"
+        elif SYSTEM == "windows":
+            start = "双击 `RelayFinch.cmd` 启动安装器；详见 [插件手册](docs/user/PLUGIN.md)。"
+        else:
+            start = "按[插件手册](docs/user/PLUGIN.md)的预编译包步骤运行 `prepare`，再安装生成的本机市场。"
         (folder / "README.md").write_text(f"# {release} / {kind}\n\n{start}\n", encoding="utf8")
         fmt = "zip" if SYSTEM == "windows" else "gztar"
         archive = Path(shutil.make_archive(str(verified / f"{release}-{kind}"), fmt, folder))
@@ -101,10 +134,21 @@ def package(tmp, output):
         print("Verified", archive.name, flush=True)
 
     exe = tmp / "unpacked cli/relayfinch/bin" / EXE
-    market = tmp / "unpacked plugin/market"
+    plugin_root = tmp / "unpacked plugin"
+    market = plugin_root / "market"
     binary = market / "plugins/relayfinch/bin" / EXE
     require(os.access(exe, os.X_OK) and os.access(binary, os.X_OK), "Missing executable permission")
     require((market / ".agents/plugins/marketplace.json").is_file(), "Missing marketplace")
+    if SYSTEM == "windows":
+        for name in ("RelayFinch.cmd", "windows_setup.py", "recover.py", "build_plugin.py"):
+            require((plugin_root / name).is_file(), f"Missing {name} in Windows plugin package")
+        require((plugin_root / "runtime/python.exe").is_file(), "Missing embedded Python runtime")
+        manifest = json.loads((plugin_root / "BUILD.json").read_text(encoding="utf8"))
+        require(manifest.get("market_digest") == recover.fingerprint(market),
+                "Invalid market_digest in Windows plugin package")
+        readme = (plugin_root / "README.md").read_text(encoding="utf8")
+        require("双击" in readme and "RelayFinch.cmd" in readme,
+                "Windows plugin README must instruct double-clicking RelayFinch.cmd")
     doctor = json.loads(subprocess.check_output([exe, "doctor"], cwd=tmp))
     require(doctor["proxy"] and doctor["version"] and not doctor["key_present"]
             and set(doctor["issues"]) <= {"missing_thread_id", "missing_key"}, "Unexpected doctor result")
@@ -125,7 +169,11 @@ def export_verified(market, verified, sums, output):
 
 
 if __name__ == "__main__":
-    output = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--runtime", type=Path, help="Official embedded Python archive for Windows")
+    args = parser.parse_args()
+    output = args.output.resolve()
     require(not output.exists(), "Use a fresh output directory")
     with tempfile.TemporaryDirectory(prefix="pack-") as tmp:
-        package(Path(tmp), output)
+        package(Path(tmp), output, args.runtime)
