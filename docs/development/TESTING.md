@@ -2,6 +2,20 @@
 
 先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、Python 3.12 和原生 Codex CLI。
 
+## Windows Worker 离线测试
+
+在仓库根目录用 PowerShell 7 运行[测试入口](../../scripts/worker-test.ps1)。派发时按改动替换文件、包和用例名。Worker 负责定向验证，主控独立复验，完整回归仍交给 CI。
+
+```powershell
+./scripts/worker-test.ps1 gofmt -l cmd/relayfinch/progress.go
+./scripts/worker-test.ps1 go test -v -count=1 -run '^TestProgress' ./cmd/relayfinch
+./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_worker_tools.py -v
+```
+
+入口优先查找 PATH 中的原生程序，跳过相对路径、仓库内程序和 Windows 商店占位入口。找不到时检查 `%USERPROFILE%\.relayfinch-dev\go\bin` 和 `%APPDATA%\uv\python\cpython-3.12.*-windows-x86_64-none`。Go 优先复用已有模块缓存，可回退到 `%USERPROFILE%\.relayfinch-dev\modules`。保留 Worker 的临时目录和编译缓存，Go 子进程使用临时 APPDATA，禁用模块下载与自动切换工具链。Python 自动加 `-I -B`。脚本只使用本机已有工具，不改变系统设置。
+
+检查每条命令的 `$LASTEXITCODE`。入口用法错误返回 2，缺工具或启动失败返回 127 并输出 `worker-test:` 诊断，启动后透传工具退出码。确认 gofmt 没有列出文件、测试确实匹配并执行。合成测试需要 PowerShell 7 和 .NET Framework 的 csc，跳过需单独报告。
+
 ## 跨会话恢复
 
 运行 `python -I -m unittest discover -s scripts` 与 `pwsh -NoProfile -File scripts/test-issue.ps1`。使用临时仓库、模拟 GitHub 和合成安装状态。手工验收时在新的 GUI 工作树执行[恢复查询](RESUME.md)，核对分离 HEAD、已有任务、远端 SHA、版本差异及无插件和状态不可写时的降级。确认未创建文件、未执行重试或授权。
