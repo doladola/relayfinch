@@ -37,4 +37,6 @@
 
 ## 验证与交付
 
+Windows Worker 从仓库根目录用 `./scripts/worker-test.ps1` 调用 go、gofmt 和 python。派发时给出[定向测试命令](docs/development/TESTING.md#Windows-Worker-离线测试)，回报匹配的用例和退出码。工具缺失时报告阻塞，保留当前权限。
+
 按[测试指南](docs/development/TESTING.md)选择测试。Go 改动运行格式检查、`go vet ./...` 和默认测试。插件变更验证默认包及可选委派包。文档变更检查相对链接和示例中的命令路径。交付时说明运行平台、执行了哪些验证、跳过项及剩余风险。
