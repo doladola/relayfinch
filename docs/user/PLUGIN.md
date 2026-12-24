@@ -112,7 +112,19 @@ codex plugin add relayfinch@relayfinch-local
 
 ### 如何解读执行证据
 
-按 `task_id` 或 `request_id` 查询详情时，才返回 `execution_summary`、`first_write_seconds`、`wrap_up_stage` 和 `evidence`；列表查询不返回这些详情字段。旧任务和上游未提供的数据可能缺少部分字段。
+按 `task_id` 或 `request_id` 查询详情时，才返回 `execution_summary`、`first_write_seconds`、`phase_timing`、`wrap_up_stage` 和 `evidence`。列表查询不返回这些详情字段。旧任务和上游未提供的数据可能缺少部分字段。
+
+排查耗时时，先看 `phase_timing.complete`。为真表示从监督进程接管新任务到收到回合结束的观测完整。任务是否成功仍看 `state`。运行中、断线或事件缺失时可能为假，此时只能分析已记录部分。精简详情也保留计时。
+
+| 毫秒字段 | 观测范围 |
+|---|---|
+| `startup_ms` | 监督进程接管后到发出回合请求前，包括准备环境与连接 |
+| `send_ms` | 发出请求到首次确认回合开始 |
+| `tool_ms` | 命令、文件变更或 MCP 工具处于活动状态的时间，并行部分只计一次 |
+| `reasoning_ms` | 有推理事件标记且没有上述工具活动的时间 |
+| `unattributed_ms` | 回合内其余时间，包括缺少活动标记的等待 |
+
+五项之和为 `observed_ms`，不含接管前排队与结束后清理。`gap_start_ms` 是从接管起算的最长观测间隔起点，`longest_gap_ms` 为其长度，`gap_phase` 标注该间隔所在阶段。间隔已经计入上述五项。例如 `unattributed` 阶段出现 210 秒间隔，只能确认这期间未观察到新的计时边界。模型服务端推理、网络等待和本地处理无法据此拆分。命令本身的执行耗时另见 `evidence`。
 
 `execution_summary` 仅在详情中提供：
 

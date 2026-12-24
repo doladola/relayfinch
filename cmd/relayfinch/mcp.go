@@ -287,6 +287,9 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 				row["evidence"] = t.Evidence
 			}
 			row["execution_summary"] = executionSummary(t.Evidence)
+			if t.Timing != nil {
+				row["phase_timing"] = t.Timing
+			}
 			if t.FirstWriteSeconds != nil {
 				row["first_write_seconds"] = *t.FirstWriteSeconds
 			}

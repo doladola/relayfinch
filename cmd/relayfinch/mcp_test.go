@@ -216,6 +216,7 @@ func TestMCPStatusCompact(t *testing.T) {
 		Activity: "checking", Reason: "completed", Delivery: "valid",
 		Summary: "untrusted summary", Usage: obj{"totalTokens": float64(99)},
 		Evidence: events, FirstWriteSeconds: &firstWrite, WrapUpStage: 2,
+		Timing:  &phaseTiming{ToolMS: 123},
 		Created: 1000, Finished: 1012,
 	}
 	quietTask := task{ID: "compact-quiet", Request: "quiet-request", State: "running", Phase: "running"}
@@ -233,6 +234,12 @@ func TestMCPStatusCompact(t *testing.T) {
 	}
 
 	full := detail(statusInput{Task: detailTask.ID})
+	if encode(full["phase_timing"]) != encode(detailTask.Timing) {
+		t.Fatal("missing timing snapshot")
+	}
+	if _, ok := detail(statusInput{Task: quietTask.ID})["phase_timing"]; ok {
+		t.Fatal("invented timing for legacy task")
+	}
 	evidence, ok := full["evidence"].([]obj)
 	if !ok || encode(evidence) != encode(events) {
 		t.Fatalf("default evidence = %#v, want %#v", full["evidence"], events)
@@ -298,6 +305,9 @@ func TestMCPStatusCompact(t *testing.T) {
 		t.Fatalf("list rows = %d, want 2", len(listRows))
 	}
 	for _, row := range listRows {
+		if _, ok := row["phase_timing"]; ok {
+			t.Fatal("list exposed phase timing")
+		}
 		if _, ok := row["evidence"]; ok {
 			t.Fatal("list exposed evidence")
 		}
