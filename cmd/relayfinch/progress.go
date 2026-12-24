@@ -83,6 +83,9 @@ func commandFailure(output string) string {
 		{"command not found", "tool_missing"}, {"commandnotfoundexception", "tool_missing"}, {"is not recognized as", "tool_missing"},
 		{"no such file or directory", "path_missing"}, {"cannot find path", "path_missing"},
 		{"build failed", "build_failed"}, {"--- fail:", "test_failed"}, {"timed out", "timeout"},
+		{"python was not found; run without arguments to install from the microsoft store", "tool_missing"},
+		{"login shell is disabled by config", "shell_disabled"},
+		{"requires a utf-8 patch argument", "invalid_patch_argument"},
 	} {
 		if strings.Contains(lower, pair[0]) {
 			return pair[1]

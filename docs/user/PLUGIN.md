@@ -155,6 +155,8 @@ Shell 变更检测只对 `develop` 且权限为 `workspace-write` 的任务生�
 | `output_bytes` | 上游返回的汇总输出字节数，可能已截断 |
 | `usage_at_event` | 该事件发生时最近一次已知累计 token 数，可能滞后，不可逐项相加 |
 
+排查失败时，Windows 提示从 Microsoft Store 安装 Python 会归入 `tool_missing`，禁用登录 Shell 的提示归入 `shell_disabled`，要求 UTF-8 补丁参数的提示归入 `invalid_patch_argument`。这些线索提示先检查工具启动和调用方式。Go 的 `--- FAIL:` 仍归入 `test_failed`。没有匹配线索时为 `unknown`。成功命令不标记错误类别。
+
 Shell 快照只存在于监督进程内存，不写入账本；写入检测证据只保存脱敏的命令指纹、类别、耗时和文件数（包括已知的 `0`）等字段，不保存工作区路径、文件内容、修改时间、命令正文、原始输出或补丁内容。任务摘要和模型可读取的项目内容仍需按授权范围管理。
 
 ### 在授权前检查 Worker 沙箱
