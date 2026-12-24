@@ -41,6 +41,57 @@ func TestProgressEvidence(t *testing.T) {
 	}
 }
 
+func TestCommandFailureCases(t *testing.T) {
+	for _, tc := range []struct {
+		output string
+		want   string
+	}{
+		{"Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut", "tool_missing"},
+		{"PYTHON WAS NOT FOUND; RUN WITHOUT ARGUMENTS TO INSTALL FROM THE MICROSOFT STORE", "tool_missing"},
+		{"fatal: login shell is disabled by config", "shell_disabled"},
+		{"Login Shell Is Disabled By Config", "shell_disabled"},
+		{"apply_patch requires a UTF-8 PATCH argument", "invalid_patch_argument"},
+		{"apply_patch REQUIRES A UTF-8 PATCH ARGUMENT", "invalid_patch_argument"},
+		{"--- FAIL: TestProgressEvidence (0.00s)", "test_failed"},
+		{"permission denied: Python was not found; run without arguments to install from the Microsoft Store", "permission_denied"},
+		{"permission denied while login shell is disabled by config", "permission_denied"},
+		{"command not found: requires a UTF-8 PATCH argument", "tool_missing"},
+		{"ordinary diagnostic text", "unknown"},
+	} {
+		if got := commandFailure(tc.output); got != tc.want {
+			t.Fatalf("%q: got %q, want %q", tc.output, got, tc.want)
+		}
+	}
+}
+
+func TestProgressFailureEvidence(t *testing.T) {
+	usageTestDB(t)
+	x := &task{ID: "sample", Created: 100}
+	for _, tc := range []struct {
+		output string
+		want   string
+	}{
+		{"private-tool: Python was not found; run without arguments to install from the Microsoft Store", "tool_missing"},
+		{"private-shell: login shell is disabled by config", "shell_disabled"},
+		{"private-patch: apply_patch requires a UTF-8 PATCH argument", "invalid_patch_argument"},
+	} {
+		x.recordEvidence(obj{"type": "commandExecution", "id": "cmd", "command": "run-private-command", "status": "failed", "exitCode": float64(1), "aggregatedOutput": tc.output}, 101, []byte("salt"))
+		if e := x.Evidence[len(x.Evidence)-1]; e["error_class"] != tc.want {
+			t.Fatalf("%q: got %v, want %q", tc.output, e["error_class"], tc.want)
+		}
+	}
+	x.recordEvidence(obj{"type": "commandExecution", "id": "ok", "command": "echo private-command", "status": "completed", "exitCode": float64(0), "aggregatedOutput": "private-output permission denied"}, 102, []byte("salt"))
+	if _, ok := x.Evidence[len(x.Evidence)-1]["error_class"]; ok {
+		t.Fatal("successful command marked with error_class")
+	}
+	encoded := encode(x)
+	for _, raw := range []string{"private-tool", "private-shell", "private-patch", "private-command", "private-output", "Microsoft Store", "disabled by config", "UTF-8 PATCH"} {
+		if strings.Contains(encoded, raw) {
+			t.Fatalf("evidence retained raw data %q", raw)
+		}
+	}
+}
+
 func wrapUpFixture(t *testing.T) *task {
 	usageTestDB(t)
 	deadline := now() + 240
