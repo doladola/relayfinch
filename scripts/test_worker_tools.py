@@ -183,10 +183,9 @@ class WorkerToolsTests(unittest.TestCase):
         return data
 
     def assert_same_path(self, actual, expected):
-        self.assertEqual(
-            os.path.normcase(os.path.abspath(actual)),
-            os.path.normcase(os.path.abspath(str(expected))),
-        )
+        # Windows runners may expose TEMP via an 8.3 alias while the
+        # native process reports its long path. Scratch leaves may not exist.
+        self.assertEqual(Path(actual).resolve(), Path(expected).resolve())
 
     def test_stripped_path_finds_known_tools(self):
         go = self.install_probe(self.home / ".relayfinch-dev/go/bin/go.exe")
