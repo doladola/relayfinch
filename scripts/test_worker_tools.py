@@ -402,10 +402,10 @@ class WorkerToolsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         data = self.read_probe(log)
         self.assert_same_path(data["exe"], project)
-        self.assertEqual(data["args"], [
-            "-I", "-B", str(self.repo / "scripts" / "dev.py"),
-            "preflight", "7", "--reason", "git",
-        ])
+        args = data["args"]
+        self.assertEqual(args[:2], ["-I", "-B"])
+        self.assert_same_path(args[2], self.repo / "scripts" / "dev.py")
+        self.assertEqual(args[3:], ["preflight", "7", "--reason", "git"])
 
     def test_help_and_python_missing_guidance(self):
         result, log = self.run_wrapper("--help")
