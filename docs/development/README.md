@@ -4,6 +4,7 @@
 
 | 目标 | 从这里开始 |
 | --- | --- |
+| 回顾产品定位、架构讨论与未决事项 | [目标设计与讨论纪要](DESIGN.md) · [架构决策索引](decisions/README.md) |
 | 新会话定位任务、核对版本和丢失的回执 | [跨会话恢复](RESUME.md) |
 | 用 RelayFinch 开发自身 | [单次委派自举](WORKFLOW.md#单次委派自举) · [可验证交付](ARCHITECTURE.md#可验证交付) |
 | 创建 Issue、隔离工作树、提交 PR 和清理 | [Issue 开发流程](WORKFLOW.md) |
