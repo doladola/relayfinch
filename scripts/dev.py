@@ -188,14 +188,23 @@ def _path_executable(names, root):
     return None
 
 
-def _version_key(path):
-    parts = path.name.split("-")
-    token = parts[1] if len(parts) > 1 else ""
-    return tuple(int(item) if item.isdigit() else -1 for item in token.split("."))
+def _project_python(root):
+    relative = ".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python"
+    candidate = Path(root).resolve() / relative
+    try:
+        if (not candidate.is_file() or candidate.stat().st_size <= 0
+                or not os.access(candidate, os.X_OK)):
+            return None
+        return candidate
+    except OSError:
+        return None
 
 
 def _worker_tool(name, root):
-    names = ("python3", "python") if name == "python" and os.name != "nt" else (name,)
+    root = Path(root).resolve()
+    if name == "python":
+        return _project_python(root)
+    names = (name,)
     found = _path_executable(names, root)
     if found:
         return found
@@ -209,20 +218,6 @@ def _worker_tool(name, root):
             found = _usable_file(home / relative, root)
             if found:
                 return found
-    if name == "python":
-        appdata = _env_abs("APPDATA")
-        if appdata:
-            uv_root = appdata / "uv" / "python"
-            try:
-                if not _is_under(root, uv_root) and uv_root.is_dir():
-                    directories = sorted(uv_root.glob("cpython-3.12.*-windows-x86_64-none"),
-                                         key=_version_key, reverse=True)
-                    for directory in directories:
-                        found = _usable_file(directory / "python.exe", root)
-                        if found:
-                            return found
-            except OSError:
-                pass
     return None
 
 

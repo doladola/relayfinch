@@ -171,7 +171,7 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         else:
             args = [Path(__file__).with_name("build_plugin.py"), "prepare", market,
                     "--source", source, "--cache-home", home]
-        subprocess.run([sys.executable, "-I", *args, *(["--dispatch"] if approval else [])], check=True)
+        subprocess.run([sys.executable, "-I", "-B", *args, *(["--dispatch"] if approval else [])], check=True)
     (home / "config.toml").write_text(CONFIG.format(port=fixture.server_port), encoding="utf8")
     env = {k: v for k, v in os.environ.items() if k.upper() in
            "SYSTEMROOT PATH USERNAME WINDIR PATHEXT COMSPEC TEMP TMP PROGRAMFILES PROGRAMDATA LANG".split()}

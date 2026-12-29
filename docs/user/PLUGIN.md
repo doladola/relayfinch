@@ -6,10 +6,12 @@
 
 | 已有文件 | 需要的工具 | 从哪里开始 |
 | --- | --- | --- |
-| 源码 | Python 3.12、Go 1.26 | 在仓库根目录运行构建命令 |
+| 源码 | uv、Python 3.12.12、Go 1.26 | 在仓库根目录运行 `uv sync` 创建 `.venv`（仅在本机已有 3.12.12 且缓存可用时离线），再用项目解释器构建 |
 | 带 `RelayFinch.cmd` 的 Windows x64 插件包 | 无需另装 Python | [双击安装](#Windows-双击安装) |
-| Linux 或没有该入口的旧版预编译包 | Python 3.12 | 在解压目录运行 `prepare` 命令 |
+| Linux 或没有该入口的旧版预编译包 | 宿主 Python 3.12 标准库 | 在解压目录运行 `prepare` 命令 |
 | 已为本机和当前 `CODEX_HOME` 准备好的插件市场 | 无需编译工具 | [直接安装](#安装插件)，使用已有市场目录 |
+
+源码仓库的开发、构建和测试使用 `uv sync` 创建的 `.venv`（Python 3.12.12；新克隆无解释器时先运行 `uv sync`，仅在本机已有 3.12.12 且缓存可用时离线）；仓库 wrapper 只运行这个项目解释器，不回退宿主 Python。`.venv/` 被 Git 忽略，清理源码工作树前请先检查并决定是否保留，工具不会自动删除。面向安装的 `build_plugin.py prepare` 与 `scripts/recover.py` 是独立标准库入口，可直接使用宿主 Python 3.12，不需要项目 `.venv`。Windows 发布包内的 `RelayFinch.cmd` 使用包内 CPython 嵌入运行时，与开发 `.venv` 和宿主 Python 分离。
 
 默认包只有环境检查和任务查询两个工具。如果还要创建任务或运行显式离线诊断，请在下面选定的构建或 `prepare` 命令末尾加上 `--dispatch`。委派包共注册七个工具。安装委派包后仍需[为项目授权](#项目授权)才能派发任务。
 
@@ -17,7 +19,7 @@
 
 ## Windows 双击安装
 
-1. 从可信发布页下载以 `windows-amd64-plugin.zip` 结尾的包，核对发布页的 SHA256SUMS，完整解压到独立目录。保留解压目录，确认和回退仍会用到。包内运行时只供安装器使用。
+1. 从可信发布页下载以 `windows-amd64-plugin.zip` 结尾的包，核对发布页的 SHA256SUMS，完整解压到独立目录。保留解压目录，确认和回退仍会用到。包内 CPython 嵌入运行时只供安装器使用，不需要也不应替换为开发 `.venv`。
 2. 等待任务结束，退出使用该插件的客户端。双击 `RelayFinch.cmd`，核对当前用户的 Codex 目录、已有版本、目标版本和 Codex 程序路径。检测到冲突时，先退出菜单，在解压目录的终端运行 `.\RelayFinch.cmd --codex "C:\Tools\codex.exe"`，把示例换成可信原生程序的实际路径。
 3. 选 1 安装查询版，选 2 安装委派版。升级时也要选定模式。核对选项后输入 `YES`。如果已有手工安装且没有稳定备份，先选 4 接管可信的本机市场，按下一步确认，再回来升级。安装不会自动授权项目、启用 Hook 或关闭客户端。
 4. **待确认**表示还没有更新稳定备份。重新打开目标项目并新建 Codex 会话，将安装器显示的请求发给 Codex。由它调用 `relayfinch_probe`，在该项目目录把真实结果通过 UTF-8 标准输入交给安装器的 `confirm` 命令。无需手工保存 JSON。检查确认结果，重新打开菜单或选 5 刷新，核对 stable 版本和模式，确认 pending 为空。
@@ -29,6 +31,8 @@
 
 选择与本机匹配的命令。市场目录必须是尚不存在的可信路径，放在工作区和发行包之外。安装时使用的 `CODEX_HOME` 必须与准备时一致。直接安装 `market` 模板或省略源码构建的 `--cache-home` 可能导致插件无法启动。
 
+从源码构建前先按[开发环境](../development/ENVIRONMENT.md)在仓库根目录运行 `uv sync`；新克隆尚无项目解释器时先同步，仅在本机已有 Python 3.12.12 且 uv 缓存可用时才用 `uv sync --offline --no-python-downloads`。源码构建使用项目 `.venv` 解释器；预编译包中的 `prepare` 和独立恢复脚本只需宿主 Python 3.12 标准库，不依赖 `.venv`。
+
 ### Windows（PowerShell 7）
 
 ```powershell
@@ -38,55 +42,55 @@ $version = (Get-Content -Raw $manifest | ConvertFrom-Json).version
 $market = Join-Path $HOME "relayfinch-local-$version"
 ```
 
-从源码构建时运行
+从源码构建时，在仓库根目录运行
 
 ```powershell
-python -I build_plugin.py windows $market --cache-home $targetHome
+./.venv/Scripts/python.exe -I -B build_plugin.py windows $market --cache-home $targetHome
 ```
 
-如果使用预编译包，改为运行
+如果使用预编译包，在解压目录用宿主 Python 3.12 运行
 
 ```powershell
-python -I build_plugin.py prepare $market --cache-home $targetHome
+python -I -B build_plugin.py prepare $market --cache-home $targetHome
 ```
 
 ### Linux
 
 ```sh
 targetHome="${CODEX_HOME:-$HOME/.codex}"
-version=$(python3 -I -c 'import json, pathlib; p=pathlib.Path("plugin/plugin.json"); print(json.load(open(p if p.exists() else "BUILD.json"))["version"])')
+version=$(python3 -I -B -c 'import json, pathlib; p=pathlib.Path("plugin/plugin.json"); print(json.load(open(p if p.exists() else "BUILD.json"))["version"])')
 market="$HOME/relayfinch-local-$version"
 ```
 
-从源码构建时运行
+从源码构建时，在仓库根目录运行
 
 ```sh
-python3 -I build_plugin.py linux "$market" --cache-home "$targetHome"
+.venv/bin/python -I -B build_plugin.py linux "$market" --cache-home "$targetHome"
 ```
 
-如果使用预编译包，请在解压时保留 `bin/relayfinch` 的执行权限，改为运行
+如果使用预编译包，请在解压时保留 `bin/relayfinch` 的执行权限，用宿主 Python 3.12 运行
 
 ```sh
-python3 -I build_plugin.py prepare "$market" --cache-home "$targetHome"
+python3 -I -B build_plugin.py prepare "$market" --cache-home "$targetHome"
 ```
 
 ## 独立安装和回滚
 
-在源码仓库根目录使用 Python 3.12+ 和原生 Codex CLI。Linux 将下文的 `python` 换成 `python3`。先按上文准备**可信、已绑定本机**的市场。自检会执行其中的程序。退出正在使用插件的客户端，等待任务结束，操作期间不要新建任务。仅管理当前用户和当前 CODEX_HOME 下的 relayfinch-local，不会授权项目或启用 Hook。
+安装和恢复入口在源码仓库根目录运行，也可在仅有发行文件、没有项目 `.venv` 的目录中用宿主 Python 3.12 标准库运行；Windows 插件包内的 `RelayFinch.cmd` 则使用包内嵌入运行时。Linux 将下文的 `python` 换成 `python3`；源码仓库的开发 wrapper 固定使用项目 `.venv`。先按上文准备**可信、已绑定本机**的市场。自检会执行其中的程序。退出正在使用插件的客户端，等待任务结束，操作期间不要新建任务。仅管理当前用户和当前 CODEX_HOME 下的 relayfinch-local，不会授权项目或启用 Hook。
 
-先运行 `python -I scripts/recover.py status`。若已有手动安装但尚无 stable，用 `python -I scripts/recover.py adopt "$market" --yes` 备份当前启用的本机市场，并按下文在新会话确认。这里的 `$market` 必须指向原市场。首次安装可跳过接管。
+先运行 `python -I -B scripts/recover.py status`。若已有手动安装但尚无 stable，用 `python -I -B scripts/recover.py adopt "$market" --yes` 备份当前启用的本机市场，并按下文在新会话确认。这里的 `$market` 必须指向原市场。首次安装可跳过接管。
 
 将 `$market` 指向新市场。核对来源、目标路径和是否包含委派功能后，明确同意安装才执行以下命令。
 
 ```sh
-python -I scripts/recover.py install "$market" --yes
+python -I -B scripts/recover.py install "$market" --yes
 ```
 
 工具检查任务占用、账本格式、平台和启动路径，在临时 Home 做离线自检。自检失败保留原安装。切换失败时尝试恢复 stable。成功后 pending.ready 为 true，仍需确认。
 
-重新打开目标项目，在**新的 Codex 会话**调用 `relayfinch_probe`，核对主机、用户、目录、版本和 dispatch_tools。把返回的 JSON 对象保存到工作区外的私有文件，在该会话的项目根目录让 Codex 执行 `python -I scripts/recover.py confirm "/path/to/probe.json"`（替换为实际路径，需有 CODEX_THREAD_ID）。确认后 stable 更新为当前版本，之后回滚将恢复这个版本。不要提交探测文件。
+重新打开目标项目，在**新的 Codex 会话**调用 `relayfinch_probe`，核对主机、用户、目录、版本和 dispatch_tools。把返回的 JSON 对象保存到工作区外的私有文件，在该会话的项目根目录让 Codex 执行 `python -I -B scripts/recover.py confirm "/path/to/probe.json"`（替换为实际路径，需有 CODEX_THREAD_ID）。确认后 stable 更新为当前版本，之后回滚将恢复这个版本。不要提交探测文件。
 
-中断、缓存损坏或探测异常时，先看 status。运行 `python -I scripts/recover.py rollback --yes` 恢复最近确认的版本。首次安装未确认时撤销安装，首次接管未确认时仅取消接管。重新打开客户端并探测。备份损坏时停止切换，从可信来源重新核对文件。
+中断、缓存损坏或探测异常时，先看 status。运行 `python -I -B scripts/recover.py rollback --yes` 恢复最近确认的版本。首次安装未确认时撤销安装，首次接管未确认时仅取消接管。重新打开客户端并探测。备份损坏时停止切换，从可信来源重新核对文件。
 
 脚本和市场副本位于 CODEX_HOME 下的 `relayfinch-recovery/<slot>/`。未设置 CODEX_HOME 时使用用户目录的 `.codex`。源码入口不可用时，从 `relayfinch-recovery/state.json` 查 stable.slot 和 stable.tool，核对备份脚本的 SHA-256 后，用该目录的 `recover.py` 替换上述脚本路径。保留备份目录，工具不会自动清理旧副本。
 
@@ -109,7 +113,7 @@ codex plugin add relayfinch@relayfinch-local
 
 每个新的客户端会话都应先调用 `relayfinch_probe`，核对实际 `workspace`、`version` 和项目授权。同一实际目录的新会话可以沿用有效的项目许可，但 `relayfinch_status` 只能看到当前会话线程自己的任务；要查看先前任务，请回到原会话（见[常见问题](GUIDE.md#常见问题)）。许可键包含精确目录，因此另一个 Git worktree 需要单独授权，本身不会显示为 `self_check=stale`；只有在同一目录沿用既有许可时，如果二进制、构建或版本改变，才会显示 `self_check=stale`。许可不会自动授予或续期，请先核对再按需授权。
 
-`relayfinch_probe` 和 `preflight` 会区分项目配置冲突与并发：`project_changed`/`self_check` 反映程序、构建或资源配置变化，`project_configuration_blocked` 表示仓库内 `.codex` 配置阻断；`active_tasks`、`workspace_active`、`workspace_write_active`、`scope_active` 在可读账本时给出活动任务计数，`capacity_full` 表示已达并发上限。字段缺失时按未知处理。预检还单列 Go、gofmt、Python、uv 以及 Go 模块缓存、uv 缓存与 uv Python 目录的就绪状态，不自动沿用其他工作树许可。
+`relayfinch_probe` 和 `preflight` 会区分项目配置冲突与并发：`project_changed`/`self_check` 反映程序、构建或资源配置变化，`project_configuration_blocked` 表示仓库内 `.codex` 配置阻断；`active_tasks`、`workspace_active`、`workspace_write_active`、`scope_active` 在可读账本时给出活动任务计数，`capacity_full` 表示已达并发上限。字段缺失时按未知处理。预检还单列 Go、gofmt、Python、uv 以及 Go 模块缓存、uv 缓存与 uv Python 目录的就绪状态；其中 Python 只检查当前工作树的项目 `.venv` 解释器，不回退宿主 PATH/AppData，不自动沿用其他工作树许可。
 
 使用 `relayfinch_status` 按 `task_id` 或 `request_id` 查询详情时，`untrusted_summary` 返回新交付的完整摘要。旧账本中已截短的摘要不会自动补全。摘要来自模型，评审前请核对实际改动与执行证据。
 
@@ -168,7 +172,7 @@ Shell 变更检测只对 `develop` 且权限为 `workspace-write` 的任务生�
 | `output_bytes` | 上游返回的汇总输出字节数，可能已截断 |
 | `usage_at_event` | 该事件发生时最近一次已知累计 token 数，可能滞后，不可逐项相加 |
 
-排查失败时，Windows 提示从 Microsoft Store 安装 Python 会归入 `tool_missing`，禁用登录 Shell 的提示归入 `shell_disabled`，要求 UTF-8 补丁参数的提示归入 `invalid_patch_argument`。这些线索提示先检查工具启动和调用方式。Go 的 `--- FAIL:` 仍归入 `test_failed`。没有匹配线索时为 `unknown`。成功命令不标记错误类别。
+排查失败时，Windows 提示从 Microsoft Store 安装 Python（通常是宿主命令尝试启动 Python）会归入 `tool_missing`；仓库开发 wrapper 缺少项目解释器时会直接提示先运行 `uv sync`（仅在本机已有 3.12.12 且缓存可用时离线），不扫描商店别名。禁用登录 Shell 的提示归入 `shell_disabled`，要求 UTF-8 补丁参数的提示归入 `invalid_patch_argument`。这些线索提示先检查工具启动和调用方式。Go 的 `--- FAIL:` 仍归入 `test_failed`。没有匹配线索时为 `unknown`。成功命令不标记错误类别。
 
 Shell 快照只存在于监督进程内存，不写入账本；写入检测证据只保存脱敏的命令指纹、类别、耗时和文件数（包括已知的 `0`）等字段，不保存工作区路径、文件内容、修改时间、命令正文、原始输出或补丁内容。任务摘要和模型可读取的项目内容仍需按授权范围管理。
 

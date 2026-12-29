@@ -27,7 +27,14 @@ function Get-OpenPr {
     if ($found.Count -eq 1) { return $found[0].url }
 }
 $existing = Get-OpenPr
-$plan = Invoke-Checked python -I "$PSScriptRoot/version.py"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$relative = if ($IsWindows) { '.venv/Scripts/python.exe' } else { '.venv/bin/python' }
+$python = Join-Path $projectRoot $relative
+$pythonFile = [IO.FileInfo]::new($python)
+if (!$pythonFile.Exists -or $pythonFile.Length -le 0) {
+    throw "Missing project Python at $relative. From the repository root run 'uv sync' (use 'uv sync --offline --no-python-downloads' only when Python 3.12.12 and the uv cache are already available; set UV_CACHE_DIR to a writable directory if needed)."
+}
+$plan = Invoke-Checked $python -I -B "$PSScriptRoot/version.py"
 $body = "Closes #$Issue`n`n## 目标版本与发布范围`n$plan`n`n## 改动内容`n$Summary`n`n## 验证结果`n$Tests`n`n## 风险与兼容性`n$Risk"
 Invoke-Checked git push -u origin "HEAD:refs/heads/$branch"
 if ($existing) {

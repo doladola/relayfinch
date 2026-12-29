@@ -116,6 +116,8 @@ class WorkerToolsTests(unittest.TestCase):
         self.repo = self.base / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         shutil.copy2(SCRIPT, self.repo / "scripts" / "worker-test.ps1")
+        shutil.copy2(SCRIPT.with_name("dev.ps1"), self.repo / "scripts" / "dev.ps1")
+        shutil.copy2(SCRIPT.with_name("dev.py"), self.repo / "scripts" / "dev.py")
         self.empty = self.base / "empty"
         self.empty.mkdir()
         self.home = self.base / "home"
@@ -147,7 +149,14 @@ class WorkerToolsTests(unittest.TestCase):
         shutil.copy2(self.probe, path)
         return path
 
-    def run_wrapper(self, *arguments, extra_env=None):
+    def project_python_path(self):
+        relative = Path(".venv/Scripts/python.exe") if os.name == "nt" else Path(".venv/bin/python")
+        return self.repo / relative
+
+    def install_project_python(self):
+        return self.install_probe(self.project_python_path())
+
+    def run_script(self, script, *arguments, extra_env=None):
         self.calls += 1
         log = self.base / f"probe-{self.calls}.log"
         env = self.base_env()
@@ -160,13 +169,19 @@ class WorkerToolsTests(unittest.TestCase):
                     env[key] = str(value)
         command = [
             str(self.pwsh), "-NoProfile", "-File",
-            str(self.repo / "scripts" / "worker-test.ps1"), *arguments,
+            str(self.repo / "scripts" / script), *arguments,
         ]
         result = subprocess.run(
             command, cwd=self.repo, env=env, capture_output=True, text=True,
             encoding="utf-8", errors="replace",
         )
         return result, log
+
+    def run_wrapper(self, *arguments, extra_env=None):
+        return self.run_script("worker-test.ps1", *arguments, extra_env=extra_env)
+
+    def run_dev(self, *arguments, extra_env=None):
+        return self.run_script("dev.ps1", *arguments, extra_env=extra_env)
 
     def read_probe(self, log):
         self.assertTrue(log.is_file(), "probe did not run")
@@ -193,8 +208,10 @@ class WorkerToolsTests(unittest.TestCase):
         gofmt = self.install_probe(self.home / ".relayfinch-dev/go/bin/gofmt.exe")
         modules = self.home / ".relayfinch-dev/modules"
         modules.mkdir(parents=True)
-        python = self.install_probe(
-            self.appdata / "uv/python/cpython-3.12.12-windows-x86_64-none/python.exe")
+        python = self.install_project_python()
+        uv_python = self.appdata / "uv/python"
+        self.install_probe(uv_python / "cpython-3.12.12-windows-x86_64-none/python.exe")
+        path_python = self.install_probe(self.base / "external-bin/python.exe")
         uv = self.install_probe(self.home / ".local/bin/uv.exe")
         uv_cache = self.home / ".relayfinch-dev/uv-cache"
         uv_cache.mkdir(parents=True)
@@ -220,7 +237,9 @@ class WorkerToolsTests(unittest.TestCase):
 
         result, log = self.run_wrapper(
             "python", "-m", "unittest", "discover", "-s", "scripts",
-            "-p", "test_worker_tools.py")
+            "-p", "test_worker_tools.py",
+            extra_env={"PATH": str(path_python.parent)},
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         data = self.read_probe(log)
         self.assert_same_path(data["exe"], python)
@@ -238,8 +257,7 @@ class WorkerToolsTests(unittest.TestCase):
         self.assertEqual(data["env"]["UV_OFFLINE"], "1")
         self.assertEqual(data["env"]["UV_PYTHON_DOWNLOADS"], "never")
         self.assert_same_path(data["env"]["UV_CACHE_DIR"], uv_cache)
-        self.assert_same_path(data["env"]["UV_PYTHON_INSTALL_DIR"], self.appdata / "uv/python")
-
+        self.assert_same_path(data["env"]["UV_PYTHON_INSTALL_DIR"], uv_python)
     def test_uv_rejects_repository_and_relative_caches(self):
         uv = self.install_probe(self.home / ".local/bin/uv.exe")
         repo_cache = self.repo / "uv-cache"
@@ -334,25 +352,74 @@ class WorkerToolsTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 127)
                 self.assertFalse(log.exists())
 
-    def test_skips_store_python_and_prefers_path(self):
+    def test_ignores_python_path_store_and_uv_candidates(self):
         store = self.local / "Microsoft/WindowsApps"
         self.install_probe(store / "python.exe")
-        fallback = self.install_probe(
+        path_python = self.install_probe(self.base / "path-bin/python.exe")
+        self.install_probe(
             self.appdata / "uv/python/cpython-3.12.12-windows-x86_64-none/python.exe")
+        self.install_probe(self.repo / "bin/python.exe")
+        external_path = os.pathsep.join((str(store), str(path_python.parent)))
 
-        result, log = self.run_wrapper(
-            "python", "-V", extra_env={"PATH": str(store)})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assert_same_path(self.read_probe(log)["exe"], fallback)
+        result, log = self.run_wrapper("python", "-V", extra_env={"PATH": external_path})
+        self.assertEqual(result.returncode, 127)
+        self.assertIn(".venv", result.stderr)
+        self.assertIn("run 'uv sync'", result.stderr)
+        self.assertIn("only when Python 3.12.12 and the uv cache are already available", result.stderr)
+        self.assertFalse(log.exists())
 
-        good_bin = self.base / "good-bin"
-        good_python = self.install_probe(good_bin / "python.exe")
-        result, log = self.run_wrapper(
-            "python", "-V",
-            extra_env={"PATH": os.pathsep.join((str(store), str(good_bin)))},
-        )
+        result, log = self.run_dev("status", extra_env={"PATH": external_path})
+        self.assertEqual(result.returncode, 127)
+        self.assertIn(".venv", result.stderr)
+        self.assertIn("run 'uv sync'", result.stderr)
+        self.assertIn("only when Python 3.12.12 and the uv cache are already available", result.stderr)
+        self.assertFalse(log.exists())
+
+        empty_project = self.project_python_path()
+        empty_project.parent.mkdir(parents=True)
+        empty_project.write_bytes(b"")
+        for entry, run in (
+            ("worker-test", lambda: self.run_wrapper("python", "-V", extra_env={"PATH": external_path})),
+            ("dev", lambda: self.run_dev("status", extra_env={"PATH": external_path})),
+        ):
+            with self.subTest(entry=entry):
+                result, log = run()
+                self.assertEqual(result.returncode, 127)
+                self.assertIn(".venv", result.stderr)
+                self.assertIn("run 'uv sync'", result.stderr)
+                self.assertIn("only when Python 3.12.12 and the uv cache are already available", result.stderr)
+                self.assertFalse(log.exists())
+
+        project = self.install_project_python()
+        result, log = self.run_wrapper("python", "-V", extra_env={"PATH": external_path})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assert_same_path(self.read_probe(log)["exe"], good_python)
+        data = self.read_probe(log)
+        self.assert_same_path(data["exe"], project)
+        self.assertEqual(data["args"], ["-I", "-B", "-V"])
+
+        result, log = self.run_dev("PREFLIGHT", "7", "--reason", "git",
+                                   extra_env={"PATH": external_path})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_probe(log)
+        self.assert_same_path(data["exe"], project)
+        self.assertEqual(data["args"], [
+            "-I", "-B", str(self.repo / "scripts" / "dev.py"),
+            "preflight", "7", "--reason", "git",
+        ])
+
+    def test_help_and_python_missing_guidance(self):
+        result, log = self.run_wrapper("--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("./scripts/worker-test.ps1", result.stdout)
+        self.assertIn(".venv", result.stdout)
+        self.assertIn("create it with 'uv sync'", result.stdout)
+        self.assertIn("only when Python 3.12.12 and the uv cache are already available", result.stdout)
+        self.assertFalse(log.exists())
+
+        result, log = self.run_wrapper()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage:", result.stderr)
+        self.assertFalse(log.exists())
 
     def test_preserves_worker_cache_isolation_and_arguments(self):
         self.install_probe(self.home / ".relayfinch-dev/go/bin/go.exe")
@@ -411,6 +478,13 @@ class WorkerToolsTests(unittest.TestCase):
         result, log = self.run_wrapper("uv", "--version")
         self.assertEqual(result.returncode, 127)
         self.assertIn("missing usable uv", result.stderr.lower())
+        self.assertFalse(log.exists())
+
+        result, log = self.run_wrapper("python", "version")
+        self.assertEqual(result.returncode, 127)
+        self.assertIn(".venv", result.stderr)
+        self.assertIn("run 'uv sync'", result.stderr)
+        self.assertIn("only when Python 3.12.12 and the uv cache are already available", result.stderr)
         self.assertFalse(log.exists())
 
 

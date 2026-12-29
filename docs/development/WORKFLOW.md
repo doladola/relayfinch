@@ -20,13 +20,13 @@ gh issue view 101
 ./scripts/issue-start.ps1 101 -Type feat -Slug task-scheduler
 ```
 
-[开始脚本](../../scripts/issue-start.ps1)检查开放的 Issue、已有分支和目录，从 origin/main 创建 feat/101-task-scheduler。缺陷用 fix，重构用 refactor。省略参数时为 feat/101-issue。进入输出的目录，按[独立开发环境](ENVIRONMENT.md)选择工作树父目录，任务目录名为 RelayFinch-101。已有任务用 git worktree list 找回原目录。不同工作树不共享未提交文件，也不要复制私有配置或授权。
+[开始脚本](../../scripts/issue-start.ps1)检查开放的 Issue、已有分支和目录，从 origin/main 创建 feat/101-task-scheduler。缺陷用 fix，重构用 refactor。省略参数时为 feat/101-issue。进入输出的目录，按[独立开发环境](ENVIRONMENT.md)选择工作树父目录，任务目录名为 RelayFinch-101；进入每个新工作树后先在根目录运行 `uv sync` 创建自己的 `.venv`；新克隆尚无项目解释器时也先运行 `uv sync`，仅在本机已有 Python 3.12.12 且 uv 缓存已就绪时才用 `uv sync --offline --no-python-downloads`。已有任务用 git worktree list 找回原目录。不同工作树不共享未提交文件，也不要复制私有配置或授权。
 
 再次运行 `./scripts/issue-start.ps1 101` 会返回唯一匹配的关联工作树，包括自定义目录。复用不拉取、不切换分支、不清理未提交文件。显式指定的类型或名称必须匹配。分支不唯一、未检出或工作树校验失败时停止，用 `git worktree list` 核对。
 
 ## 进入任务工作树后先预检
 
-在任务工作树根目录执行第一条命令。Linux 使用 `python3 -I scripts/dev.py preflight 101`。
+在任务工作树根目录执行第一条命令。Linux 使用 `.venv/bin/python -I -B scripts/dev.py preflight 101`。
 
 ```powershell
 ./scripts/dev.ps1 preflight 101
@@ -39,7 +39,7 @@ gh issue view 101
 
 第二条可选。将当前会话在该目录刚获得的 relayfinch_probe 结构化结果保存在仓库外，按实际路径替换示例。预检用本机主机名、系统用户、当前会话和工作树核对作用域。只有探测显示委派工具、CLI、密钥和套接字路径可用，自检通过、未暂停、派发启用且许可明确时才列出 delegated，并显示 read-only 或 workspace-write。身份不可用、探测损坏、超过 64 KiB 或不匹配时继续 independent。文件由操作者提供，无法证明真实性或时效。预检不发起委派、不续授，实际操作仍受服务端检查和用户授权约束。
 
-`readiness` 将目录与身份、项目许可与程序变化、自检、凭证、暂停、冲突、派发和工具分列。项目配置冲突（项目内 `.codex` 配置造成的阻断）与并发（当前会话、同工作树活动任务与写入任务）分别报告；探测未提供、账本不可读或无法判断时显式记为 `unknown`，不猜测为无冲突。`tools` 核对派发、Codex、套接字、Git、gh、Go、gofmt、Python 与 uv；`offline` 核对 Go 模块缓存、uv 缓存和 uv Python 目录是否存在。只反映预检进程的发现结果，不能证明 Worker 可执行、缓存完整或可写。派发后用[离线测试入口](TESTING.md)复验。新工作树不得自动复用其他目录的项目许可。身份、冲突或工具未知项须在交接中单列。
+`readiness` 将目录与身份、项目许可与程序变化、自检、凭证、暂停、冲突、派发和工具分列。项目配置冲突（项目内 `.codex` 配置造成的阻断）与并发（当前会话、同工作树活动任务与写入任务）分别报告；探测未提供、账本不可读或无法判断时显式记为 `unknown`，不猜测为无冲突。`tools` 核对派发、Codex、套接字、Git、gh、Go、gofmt、Python 与 uv，其中 Python 仅检查项目 `.venv` 解释器，不回退到宿主 PATH、WindowsApps 或 AppData；`offline` 核对 Go 模块缓存、uv 缓存和 uv Python 目录是否存在。只反映预检进程的发现结果，不能证明 Worker 可执行、缓存完整或可写。派发后用[离线测试入口](TESTING.md)复验。新工作树不得自动复用其他目录的项目许可。身份、冲突或工具未知项须在交接中单列。
 
 需要留档时显式记录启动或中途事件。仅在用户实际批准后使用 approved。拒绝或阻塞后先停止受影响的操作。
 
@@ -68,7 +68,7 @@ $iteration = [guid]::NewGuid().ToString('N')
 ./scripts/dev.ps1 metrics 101 --iteration-id $iteration
 ```
 
-也可直接运行 `python -I scripts/dev.py metrics 101 --iteration-id $iteration`。查询只读，按仓库、Issue、工作树、分支和迭代汇总，跨提交和会话，忽略未标记的旧记录。同一事件 ID 只计一次，内容冲突则整组舍弃并计入 `conflicting_ids`。只统计已记录的事件和阻塞原因。仅有一对有效且顺序正确的起止时间时，`wall_seconds` 给出包含等待的经过秒数。耗时或分来源用量未知时显示 `null`，实测零保留为 0。用量范围 `recorded_events_only` 仅含显式录入值，工具不会读取模型账本或核实计量来源。
+也可直接运行 `.venv/bin/python -I -B scripts/dev.py metrics 101 --iteration-id $iteration`（Windows 用 `.venv/Scripts/python.exe` 或 `./scripts/worker-test.ps1 python`）。查询只读，按仓库、Issue、工作树、分支和迭代汇总，跨提交和会话，忽略未标记的旧记录。同一事件 ID 只计一次，内容冲突则整组舍弃并计入 `conflicting_ids`。只统计已记录的事件和阻塞原因。仅有一对有效且顺序正确的起止时间时，`wall_seconds` 给出包含等待的经过秒数。耗时或分来源用量未知时显示 `null`，实测零保留为 0。用量范围 `recorded_events_only` 仅含显式录入值，工具不会读取模型账本或核实计量来源。
 
 ## 单次委派自举
 
@@ -126,7 +126,7 @@ $iteration = [guid]::NewGuid().ToString('N')
 
 ## 提交和评审
 
-在任务工作树根目录按[测试指南](TESTING.md)验证，检查身份和敏感信息。普通改动保持版本不变。计划发布时先按[版本与发布流程](RELEASE.md)升版，提交后运行 `python -I scripts/version.py`。PR 脚本使用 PATH 中的 Python 3.12+ 填写目标版本和范围。更新已有 PR 时同步修订描述。合并前更新 main 基线，核对最新版本检查和附件范围。合并不会发布。
+在任务工作树根目录按[测试指南](TESTING.md)验证，检查身份和敏感信息。普通改动保持版本不变。计划发布时先按[版本与发布流程](RELEASE.md)升版，提交后运行 `.venv/bin/python -I -B scripts/version.py`（Windows 用 `.venv/Scripts/python.exe`）。PR 脚本也只使用项目 `.venv` 的 Python 3.12.12 填写目标版本和范围；缺失时提示先运行 `uv sync`（仅在已缓存时离线），不回退 PATH。更新已有 PR 时同步修订描述。合并前更新 main 基线，核对最新版本检查和附件范围。合并不会发布。
 
 按文件暂存，按实际结果填写下列示例。脚本不会自动暂存、提交或代跑产品测试。
 
@@ -154,10 +154,10 @@ git pull --ff-only origin main
 ./scripts/issue-cleanup.ps1 101
 ```
 
-[清理脚本](../../scripts/issue-cleanup.ps1)只处理默认目录和本地分支。Issue 必须已关闭，同仓库已合并 PR 的源分支和头提交必须与本地一致。清理前停止并发写入。脚本在删除前再次检查路径、分支、提交和文件，遇到未提交或忽略的文件、assume-unchanged 或 skip-worktree 标记会停止。自定义目录通过原工作树管理工具清理。若压缩合并等原因导致 git branch -d 拒绝删除，保留分支并人工核对。远端分支按仓库设置处理。
+[清理脚本](../../scripts/issue-cleanup.ps1)只处理默认目录和本地分支。Issue 必须已关闭，同仓库已合并 PR 的源分支和头提交必须与本地一致。清理前停止并发写入。脚本在删除前再次检查路径、分支、提交和文件，遇到未提交或忽略的文件、assume-unchanged 或 skip-worktree 标记会停止。`.venv/` 被 Git 忽略，清理前先检查目标工作树的忽略文件（如 `git -C <工作树> status --ignored --short`），确认不再需要后手动移除 `.venv`；清理脚本遇到它只会停止并报告，不会自动删除。自定义目录通过原工作树管理工具清理。若压缩合并等原因导致 git branch -d 拒绝删除，保留分支并人工核对。远端分支按仓库设置处理。
 
 ## 离线回归
 
-用 `python -I -m unittest discover -s scripts` 和下方 PowerShell 回归分段演练。正常路径覆盖建工作树、提交 PR、[等待 PR 和 main 检查](../../scripts/test_wait_ci.py)、合并清理、[模拟发布](../../scripts/test_release.py)和[安装确认](../../scripts/test_recover.py)。故障路径覆盖运行超时、过期 PR、安装中断和备份工具恢复。再在任务工作树不传 probe 运行 `./scripts/dev.ps1 preflight 10`（替换编号），确认 independent 可用。各段使用独立夹具，不触发真实发布或安装。
+用 `./scripts/worker-test.ps1 python -m unittest discover -s scripts`（Windows）或 `.venv/bin/python -I -B -m unittest discover -s scripts`（Linux）和下方 PowerShell 回归分段演练。正常路径覆盖建工作树、提交 PR、[等待 PR 和 main 检查](../../scripts/test_wait_ci.py)、合并清理、[模拟发布](../../scripts/test_release.py)和[安装确认](../../scripts/test_recover.py)。故障路径覆盖运行超时、过期 PR、安装中断和备份工具恢复。再在任务工作树不传 probe 运行 `./scripts/dev.ps1 preflight 10`（替换编号），确认 independent 可用。各段使用独立夹具，不触发真实发布或安装。
 
 运行 `pwsh -NoProfile -File scripts/test-issue.ps1`。测试使用临时本地 Git 远端和模拟的 GitHub CLI，覆盖创建、重复请求、分支和文件保护、合并校验及清理。

@@ -110,6 +110,7 @@ class RecoveryTests(unittest.TestCase):
         rf.Recovery().run("rollback")
         self.assertIsNone(self.manager.load()["pending"])
 
+
     def test_failed_add_restores(self):
         self.baseline()
         self.fail = OSError("failed install")
@@ -163,3 +164,29 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse((self.base / ".relayfinch").exists())
         self.check.assert_not_called()
         self.cli.assert_not_called()
+
+
+class StandaloneRecoveryTests(unittest.TestCase):
+    def test_standalone_status_with_host_python(self):
+        base = Path(tempfile.gettempdir()) / f"recover-standalone-{os.getpid()}-{os.urandom(4).hex()}"
+        base.mkdir()
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        host = Path(getattr(sys, "_base_executable", sys.executable))
+        if not host.is_file():
+            host = Path(sys.executable)
+        standalone = base / "standalone"
+        standalone.mkdir()
+        script = standalone / "recover.py"
+        shutil.copy2(Path(rf.__file__), script)
+        isolated = base / "host-home"
+        codex_home = isolated / ".codex"
+        codex_home.mkdir(parents=True)
+        keep = "SYSTEMROOT WINDIR COMSPEC PATHEXT PROGRAMFILES PROGRAMDATA LANG"
+        env = {key: os.environ[key] for key in keep.split() if key in os.environ}
+        env.update(HOME=str(isolated), USERPROFILE=str(isolated), CODEX_HOME=str(codex_home))
+        result = subprocess.run(
+            [str(host), "-I", "-S", "-B", str(script), "status"],
+            cwd=standalone, env=env, capture_output=True, text=True, encoding="utf8",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"stable": None, "pending": None})

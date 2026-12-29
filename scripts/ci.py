@@ -124,13 +124,13 @@ def test(archive, home, output):
     run("go", "vet", "./...")
     run("go", "test", "-count=1", "-timeout=7m", "-skip=^TestA12$", "./...")
     market = home / "local-market"
-    run(sys.executable, "-I", "build_plugin.py", "windows" if os.name == "nt" else "linux",
+    run(sys.executable, "-I", "-B", "build_plugin.py", "windows" if os.name == "nt" else "linux",
         market, "--cache-home", home / ".codex")
-    recovery = [sys.executable, "-I", "scripts/recover.py"]
+    recovery = [sys.executable, "-I", "-B", "scripts/recover.py"]
     run(*recovery, "install", market, "--yes")
     run(*recovery, "rollback", "--yes")
     verified = output or home / "verified"
-    package = [sys.executable, "-I", "scripts/package_release.py", verified]
+    package = [sys.executable, "-I", "-B", "scripts/package_release.py", verified]
     if runtime is not None:
         package.extend(["--runtime", str(runtime)])
     run(*package)
