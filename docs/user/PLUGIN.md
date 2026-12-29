@@ -253,7 +253,7 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/$version/bin/r
 3. 在客户端卸载插件，或执行 `codex plugin remove relayfinch@relayfinch-local`。如需更换来源，在客户端移除原市场。
 4. 如需升级或回退，使用可信版本在新目录准备市场，再安装并核对权限。
 
-卸载保留 `~/.relayfinch` 中的历史记录和已单独安装的 Skill。请避免同时启用独立 Skill 和插件触发器。
+卸载保留 `~/.relayfinch` 中的历史记录、已有旧独立 Skill（含本地修改和备份）以及无关 Skill 和文件，不会迁移或删除旧 CLI 安装。独立 CLI Skill 已停止分发；新使用方式请直接解压运行 CLI，或使用本插件自带的 Skill。请避免同时启用旧独立 Skill 和插件触发器。
 
 ## 调试任务
 

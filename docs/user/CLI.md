@@ -1,6 +1,6 @@
 # 独立命令行工具
 
-`relayfinch` 可以在 Codex 会话中提交后台任务、查看结果和管理用量。使用[插件](PLUGIN.md)无需安装独立 Skill。CLI 的 `authorize` 只对当前会话和实际目录生效，插件的 `project-authorize` 则允许同一项目的新会话继续委派。
+`relayfinch` 可以在 Codex 会话中提交后台任务、查看结果和管理用量。新版独立 CLI 解压后直接运行，不再分发或安装独立 Skill；插件自带的 Skill 随[插件](PLUGIN.md)安装。CLI 的 `authorize` 只对当前会话和实际目录生效，插件的 `project-authorize` 则允许同一项目的新会话继续委派。
 
 ## 构建与安装
 
@@ -18,15 +18,17 @@ Windows 下，RelayFinch 依次查找 `PATH` 中的绝对目录、`%USERPROFILE%
 在 Linux 上可直接构建：
 
 ```sh
-go build -trimpath -o skill/relayfinch/bin/relayfinch ./cmd/relayfinch
-./skill/relayfinch/bin/relayfinch doctor
+mkdir -p relayfinch/bin
+cp -R resources relayfinch/resources
+go build -trimpath -o relayfinch/bin/relayfinch ./cmd/relayfinch
+./relayfinch/bin/relayfinch doctor
 ```
 
 在 SSH 主机上使用构建好的 Linux 包时，请传输整个 `dist/linux-amd64/relayfinch` 目录，核对文件哈希后在包内执行 `chmod 700 bin/relayfinch`。请勿传输密钥或运行记录。
 
-下文用 `relayfinch` 代指可执行文件的完整路径。请保留同级目录结构，程序会从 `bin` 旁的 `resources` 读取配置。
+下文用 `relayfinch` 代指可执行文件的完整路径。请保留 `bin` 与同级 `resources` 的相对位置。普通 CLI 命令只从可执行文件旁的 `resources` 读取模型、设置和任务模板；资源缺失或损坏时会明确报错并退出，不会回退旧目录布局，也不会在失败前写入状态或派发任务。
 
-可以直接运行包内的程序。若希望 Codex 自动发现 [Skill](../../skill/relayfinch/SKILL.md)，从发行包运行 `relayfinch install`，安装位置为 `$CODEX_HOME/skills/relayfinch`，默认在 `~/.codex/skills` 下。
+独立 CLI Skill 已停止分发。新版 CLI 解压即可直接运行，无需插件、MCP 或 Skill。旧命令 `install`、`upgrade`、`rollback`、`uninstall` 只输出 `standalone_cli_skill_removed` 迁移提示并以非零状态退出，不会修改旧 Skill 目录、本地修改、备份、账本或其他文件。已有旧安装可以保留；迁移时请先停用旧触发器，再直接使用新版解压目录或改用插件。升级 CLI 时将新包解压到新目录，账本仍保存在 `~/.relayfinch`。
 
 ## 提交第一个任务
 
@@ -112,12 +114,12 @@ relayfinch send THREAD --parent-task TASK --request-id change-003 --timeout-seco
 
 达到每日上限时，新请求会被拒绝，已有回执仍可查询。运行中的任务会根据用量报告请求中断。并发执行、报告延迟或缺失都可能导致超额，请另行设置供应商的账务限制。
 
-## 通知与卸载
+## 通知与迁移
 
-1. 用 `relayfinch hook-config plan` 查看拟添加的 Hook。需要通知时运行 `relayfinch hook-config apply`，再在 Codex 中逐项审阅并信任。原配置备份在同目录的 `relayfinch-hooks-backup.json`。已有备份或检测到 relayfinch 配置时，工具会停止。
+1. 用 `relayfinch hook-config plan` 查看拟添加的 Hook。需要通知时运行 `relayfinch hook-config apply`，再在 Codex 中逐项审阅并信任。原配置备份在同目录的 `relayfinch-hooks-backup.json`。已有备份或检测到 relayfinch 配置时，工具会停止。`hook-config` 继续沿用旧独立 Skill 的 `$CODEX_HOME/skills/relayfinch/bin` 路径，供已有旧安装管理 Hook；新使用方式请通过插件携带的 Skill 和 `plugin-hooks` 配置通知。
 2. `PostToolUse` 只跟踪本次回执。`UserPromptSubmit` 在下次请求时最多补充十条活动或未读提示。也可以改用 `SessionStart`，两者选一。Hook 可选，`hook_timeout_seconds` 默认 1920 秒，兼容默认 1800 秒任务；显式 3600 秒任务可能在 Hook 超时后仍在运行。无论是否启用 Hook 或是否收到通知，都可用 `relayfinch collect` 或 `relayfinch wait --any` 无通知收取结果。Hook 不确认事件、不恢复任务，也不唤醒已结束的回合。
-3. 升级或卸载前，用 `relayfinch disable` 暂停新任务，在各原会话确认任务已经结束。配置过通知时先执行 `relayfinch hook-config restore`。如果配置已被手动修改，工具会拒绝覆盖。
-4. 从发行包运行 `relayfinch upgrade` 或 `relayfinch uninstall`。活动任务、未知安装或本地修改可能阻止替换。`relayfinch rollback` 可恢复上一份完整安装。卸载保留备份和 `~/.relayfinch` 中的私有数据。恢复使用时记得执行 `relayfinch enable`。
+3. 停止使用 CLI 或迁移前，用 `relayfinch disable` 暂停新任务，在各原会话确认任务已经结束。配置过通知时先执行 `relayfinch hook-config restore`。如果配置已被手动修改，工具会拒绝覆盖。
+4. 新版 CLI 不提供独立 Skill 的升级、回滚或卸载命令。旧 `install`、`upgrade`、`rollback`、`uninstall` 只返回迁移提示且不修改任何文件；不要依赖它们清理旧目录。请先停用旧触发器并保护旧安装、本地修改、备份和 `~/.relayfinch` 账本，再按需直接运行新版解压目录或改用[插件](PLUGIN.md#升级切换安装包或卸载)。
 
 ## 调试单次 Worker 任务
 

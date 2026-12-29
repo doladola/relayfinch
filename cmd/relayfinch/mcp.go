@@ -112,10 +112,7 @@ func serveMCP(dispatch bool) error {
 	s := c.readServer()
 	if dispatch {
 		exe = must(os.Executable())
-		if resources == "" {
-			resources = filepath.Join(filepath.Dir(exe), "..", "resources")
-		}
-		configure(resources)
+		prepareResources(exe)
 		c.addDispatch(s)
 	}
 	return s.Run(context.Background(), &mcp.StdioTransport{})

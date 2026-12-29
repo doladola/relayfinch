@@ -198,7 +198,7 @@ class CiAndPackagingTests(unittest.TestCase):
     def test_windows_sources_include_installer_without_changing_linux(self):
         self.assertEqual(
             package_release.source_inputs("linux"),
-            ["go.mod", "go.sum", "version.go", "cmd", "plugin", "skill", "build_plugin.py",
+            ["go.mod", "go.sum", "version.go", "cmd", "plugin", "resources", "build_plugin.py",
              "LICENSE", "docs/user"],
         )
         windows = package_release.source_inputs("windows")

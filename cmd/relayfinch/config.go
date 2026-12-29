@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go.yaml.in/yaml/v3"
 	"io"
@@ -50,12 +51,37 @@ func require(b bool, code string) {
 func must[T any](x T, e error) T { check(e); return x }
 func encode(x any) string        { return string(must(json.Marshal(x))) }
 func digest(x any) string        { return fmt.Sprintf("%x", sha256.Sum256([]byte(encode(x)))) }
+
+func resourceDir(executable string) string {
+	return filepath.Join(filepath.Dir(executable), "..", "resources")
+}
+
+func prepareResources(executable string) {
+	if resources == "" {
+		resources = resourceDir(executable)
+	}
+	configure(resources)
+}
+
 func load(path string, x any) {
-	d := yaml.NewDecoder(bytes.NewReader(must(os.ReadFile(path))))
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			panic("missing_resources")
+		}
+		panic("invalid_resources")
+	}
+	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)
 	require(d.Decode(x) == nil && d.Decode(new(any)) == io.EOF, "invalid_yaml")
 }
 func configure(dir string) {
+	info, err := os.Stat(dir)
+	require(err == nil && info.IsDir(), "missing_resources")
+	for _, name := range []string{"settings.yaml", "models.yaml", "tasks/explore.yaml", "tasks/develop.yaml"} {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
+		require(err == nil && info.Mode().IsRegular(), "missing_resources")
+	}
 	load(filepath.Join(dir, "settings.yaml"), &cfg)
 	require(cfg.Max > 0 && cfg.Max <= 100 && cfg.Start > 0 && cfg.Timeout > 0 && cfg.Grace > 0 && cfg.Hook > 0 && cfg.Start <= 300 && cfg.Timeout <= 86400 && cfg.Grace <= 300 && cfg.Hook <= 86400 && cfg.Default == "ds-flash" && cfg.Repairs == 2 && !cfg.Wake && !cfg.Paid, "invalid_settings")
 	var m struct {

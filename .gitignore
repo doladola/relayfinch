@@ -1,5 +1,4 @@
 .venv/
-/skill/relayfinch/bin/
 /dist/
 
 .env
