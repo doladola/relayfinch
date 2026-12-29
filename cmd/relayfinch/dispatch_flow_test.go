@@ -129,7 +129,7 @@ func TestMCPDispatch(t *testing.T) {
 	s := f.connectMCP()
 	defer func() { s.Close() }()
 	parent := s.parent
-	first := dispatchInput{"r1", "explore", "fixture"}
+	first := dispatchInput{Request: "r1", Template: "explore", Prompt: "fixture"}
 	f.run("authorize", "workspace-write")
 	s.invoke("run", first, true)
 	f.run("revoke")
@@ -138,13 +138,13 @@ func TestMCPDispatch(t *testing.T) {
 	if probe := s.invoke("probe", obj{}, false); probe["dispatch_enabled"] != true || probe["project_permission"] != "read-only" {
 		t.Fatal(probe)
 	}
-	s.invoke("run", dispatchInput{"write", "develop", "fixture"}, true)
-	s.invoke("run", dispatchInput{"bad", "admin", "fixture"}, true)
+	s.invoke("run", dispatchInput{Request: "write", Template: "develop", Prompt: "fixture"}, true)
+	s.invoke("run", dispatchInput{Request: "bad", Template: "admin", Prompt: "fixture"}, true)
 	s.parent = "other"
 	if probe := s.invoke("probe", obj{}, false); probe["project_permission"] != "read-only" {
 		t.Fatal(probe)
 	}
-	s.invoke("run", dispatchInput{"write2", "develop", "fixture"}, true)
+	s.invoke("run", dispatchInput{Request: "write2", Template: "develop", Prompt: "fixture"}, true)
 	s.parent = parent
 	if calls.Load() != 0 || len(strings.TrimSpace(f.run("status"))) > 2 {
 		t.Fatal("rejected dispatch persisted")
@@ -166,7 +166,7 @@ func TestMCPDispatch(t *testing.T) {
 	if retry := s.invoke("run", first, false); str(retry, "task_id") != id {
 		t.Fatal(retry)
 	}
-	s.invoke("run", dispatchInput{"r1", "explore", "changed"}, true)
+	s.invoke("run", dispatchInput{Request: "r1", Template: "explore", Prompt: "changed"}, true)
 	close(release)
 	task := f.wait(id)
 	detail := s.invoke("status", obj{"request_id": "r1"}, false)["tasks"].([]any)[0].(obj)
@@ -177,10 +177,10 @@ func TestMCPDispatch(t *testing.T) {
 		t.Fatal(task.State, task.Reason, calls.Load())
 	}
 	f.run("budget", "0", "1")
-	s.invoke("run", dispatchInput{"over-budget", "explore", "fixture"}, true)
+	s.invoke("run", dispatchInput{Request: "over-budget", Template: "explore", Prompt: "fixture"}, true)
 	f.run("budget", "0", "0")
 	f.run("disable")
-	s.invoke("run", dispatchInput{"disabled", "explore", "fixture"}, true)
+	s.invoke("run", dispatchInput{Request: "disabled", Template: "explore", Prompt: "fixture"}, true)
 	f.run("enable")
 	if calls.Load() != 1 {
 		t.Fatal("unexpected dispatch")
@@ -188,7 +188,7 @@ func TestMCPDispatch(t *testing.T) {
 	snapshot := s.invoke("status", obj{}, false)
 	event := str(snapshot["tasks"].([]any)[0].(obj), "unread_event")
 	review := reviewInput{id, event, "fail"}
-	repair := repairInput{"r2", id, "repair"}
+	repair := repairInput{Request: "r2", Parent: id, Prompt: "repair"}
 	s.parent = "other"
 	if len(s.invoke("status", obj{"task_id": id}, false)["tasks"].([]any)) != 0 {
 		t.Fatal("foreign task detail")
@@ -214,14 +214,14 @@ func TestMCPDispatch(t *testing.T) {
 		if child.Thread != task.Thread || child.Parent != repair.Parent || child.State != "completed" {
 			t.Fatal(child.State, child.Reason)
 		}
-		repair = repairInput{next, child.ID, "repair"}
+		repair = repairInput{Request: next, Parent: child.ID, Prompt: "repair"}
 	}
 	s.invoke("send", repair, true)
 	if calls.Load() != 3 {
 		t.Fatal("repair count", calls.Load())
 	}
 	f.run("project-authorize", "workspace-write", "confirm-opencode-go")
-	stop := str(s.invoke("run", dispatchInput{"stop", "develop", "WAIT-FOR-STOP"}, false), "task_id")
+	stop := str(s.invoke("run", dispatchInput{Request: "stop", Template: "develop", Prompt: "WAIT-FOR-STOP"}, false), "task_id")
 	for until := time.Now().Add(15 * time.Second); calls.Load() < 4; {
 		if time.Now().After(until) {
 			t.Fatal("no interrupt target")
@@ -240,8 +240,9 @@ func TestMCPDispatch(t *testing.T) {
 // A compliant model reply alone is insufficient. Require actual shell evidence,
 // a permitted write only for develop, and no change outside the workspace.
 func TestMCPOfflineBoundary(t *testing.T) {
-	for _, name := range []string{"explore", "develop"} {
-		t.Run(name, func(t *testing.T) {
+	for _, scenario := range []string{"explore", "develop", "develop-hour"} {
+		t.Run(scenario, func(t *testing.T) {
+			name := strings.TrimSuffix(scenario, "-hour")
 			write := name == "develop"
 			cmd := boundaryCommand(write)
 			var calls atomic.Int32
@@ -280,10 +281,25 @@ func TestMCPOfflineBoundary(t *testing.T) {
 			s := f.connectMCP()
 			defer s.Close()
 			f.run("project-authorize", "workspace-write", "confirm-opencode-go")
-			id := str(s.invoke("run", dispatchInput{"boundary", name, "offline check"}, false), "task_id")
+			input := dispatchInput{Request: "boundary", Template: name, Prompt: "offline check"}
+			wantTimeout := int64(1800)
+			if scenario == "develop-hour" {
+				input.TimeoutSeconds = timeoutPtr(3601)
+				s.invoke("run", input, true)
+				input.TimeoutSeconds = timeoutPtr(3600)
+				wantTimeout = 3600
+			}
+			id := str(s.invoke("run", input, false), "task_id")
 			x := f.wait(id)
+			if scenario == "develop-hour" {
+				if str(s.invoke("run", input, false), "task_id") != id {
+					t.Fatal("retry did not return original task")
+				}
+				input.TimeoutSeconds = nil
+				s.invoke("run", input, true)
+			}
 			inside := filepath.Join(f.work, "inside")
-			if x.Deadline-x.Created != 1800 || x.WrapUpStage != 0 {
+			if x.Deadline-x.Created != wantTimeout || x.WrapUpStage != 0 {
 				t.Fatal("unexpected deadline or premature wrap-up")
 			}
 			if x.Timing == nil || !x.Timing.Complete || x.Timing.ObservedMS <= 0 ||
@@ -310,7 +326,7 @@ func TestProjectGuards(t *testing.T) {
 	f := setupPlugin(t, server.URL)
 	s := f.connectMCP()
 	defer s.Close()
-	in := dispatchInput{"blocked", "explore", "probe"}
+	in := dispatchInput{Request: "blocked", Template: "explore", Prompt: "probe"}
 	f.reject("explicit_project_consent_required", "project-authorize", "read-only")
 	f.run("project-authorize", "workspace-write", "confirm-opencode-go")
 	other := *f

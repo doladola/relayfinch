@@ -99,42 +99,376 @@ def local_identity():
         c.windll.kernel32.LocalFree(sid)
 
 
-def delegation(probe, thread, root, runtime=None):
+def _readiness_report():
+    return {
+        "directory": "unknown",
+        "identity": "unknown",
+        "project": "unknown",
+        "self_check": "unknown",
+        "credentials": "unknown",
+        "paused": None,
+        "conflict": {
+            "project_configuration": "unknown",
+            "concurrency": "unknown",
+        },
+        "dispatch": "unknown",
+        "tools": {
+            "dispatch": "unknown",
+            "codex": "unknown",
+            "socket": "unknown",
+            "git": "unknown",
+            "gh": "unknown",
+            "go": "unknown",
+            "gofmt": "unknown",
+            "python": "unknown",
+            "uv": "unknown",
+        },
+        "offline": {
+            "go_modules": "unknown",
+            "uv_cache": "unknown",
+            "uv_python": "unknown",
+        },
+        "unknown": [],
+    }
+
+
+def _scope_digest(host, uid, thread, workspace):
+    # Match Go's JSON encoding of the scope tuple, including HTML escaping.
+    wire = json.dumps([host, uid, thread, workspace], ensure_ascii=False, separators=(",", ":"))
+    for char in "&<>\u2028\u2029":
+        wire = wire.replace(char, "\\u%04x" % ord(char))
+    return hashlib.sha256(wire.encode()).hexdigest()
+
+
+def _is_under(root, path):
+    try:
+        root = Path(root).resolve()
+        path = Path(path).resolve()
+        return path == root or root in path.parents
+    except (OSError, ValueError):
+        return True
+
+
+def _usable_file(path, root):
+    try:
+        if path is None or not Path(path).is_absolute():
+            return None
+        candidate = Path(path).resolve()
+        if (_is_under(root, candidate) or not candidate.is_file() or not candidate.stat().st_size
+                or not os.access(candidate, os.X_OK)
+                or (os.name == "nt" and (_store_alias(candidate) or candidate.suffix.lower() != ".exe"))):
+            return None
+        return candidate
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _store_alias(path):
+    parts = [part.lower() for part in Path(path).parts]
+    return any(parts[index] == "microsoft" and parts[index + 1] == "windowsapps"
+               for index in range(len(parts) - 1))
+
+
+def _env_abs(name):
+    value = os.environ.get(name)
+    return Path(value) if value and os.path.isabs(value) else None
+
+
+def _path_executable(names, root):
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        for name in names:
+            candidate = Path(entry) / (name + (".exe" if os.name == "nt" else ""))
+            if _store_alias(candidate):
+                continue
+            found = _usable_file(candidate, root)
+            if found:
+                return found
+    return None
+
+
+def _version_key(path):
+    parts = path.name.split("-")
+    token = parts[1] if len(parts) > 1 else ""
+    return tuple(int(item) if item.isdigit() else -1 for item in token.split("."))
+
+
+def _worker_tool(name, root):
+    names = ("python3", "python") if name == "python" and os.name != "nt" else (name,)
+    found = _path_executable(names, root)
+    if found:
+        return found
+    if os.name != "nt":
+        return None
+    home = _env_abs("USERPROFILE")
+    if name in ("go", "gofmt") and home:
+        return _usable_file(home / ".relayfinch-dev" / "go" / "bin" / (name + ".exe"), root)
+    if name == "uv" and home:
+        for relative in (".local/bin/uv.exe", ".cargo/bin/uv.exe"):
+            found = _usable_file(home / relative, root)
+            if found:
+                return found
+    if name == "python":
+        appdata = _env_abs("APPDATA")
+        if appdata:
+            uv_root = appdata / "uv" / "python"
+            try:
+                if not _is_under(root, uv_root) and uv_root.is_dir():
+                    directories = sorted(uv_root.glob("cpython-3.12.*-windows-x86_64-none"),
+                                         key=_version_key, reverse=True)
+                    for directory in directories:
+                        found = _usable_file(directory / "python.exe", root)
+                        if found:
+                            return found
+            except OSError:
+                pass
+    return None
+
+
+def _usable_dir(path, root):
+    try:
+        if path is None or not Path(path).is_absolute():
+            return None
+        candidate = Path(path).resolve()
+        if _is_under(root, candidate) or not candidate.is_dir():
+            return None
+        return candidate
+    except (OSError, ValueError):
+        return None
+
+
+def _offline_state(environment, fallback, root):
+    current = os.environ.get(environment)
+    fallback_ready = bool(fallback and _usable_dir(fallback, root))
+    if current:
+        candidate = Path(current)
+        if candidate.is_absolute() and not _is_under(root, candidate) and _usable_dir(candidate, root):
+            return "ready"
+        if not candidate.is_absolute() or _is_under(root, candidate):
+            return "fallback" if fallback_ready else "rejected"
+        return "fallback" if fallback_ready else "missing"
+    return "fallback" if fallback_ready else "missing"
+
+
+def worker_readiness(root):
+    root = Path(root).resolve()
+    tools = {name: "ready" if _worker_tool(name, root) else "missing"
+             for name in ("go", "gofmt", "python", "uv")}
+    home = _env_abs("USERPROFILE") if os.name == "nt" else _env_abs("HOME")
+    go_fallback = home / ".relayfinch-dev" / "modules" if home else None
+    uv_cache_fallback = home / ".relayfinch-dev" / "uv-cache" if home else None
+    if os.name == "nt":
+        appdata = _env_abs("APPDATA")
+        uv_python_fallback = appdata / "uv" / "python" if appdata else None
+    else:
+        uv_python_fallback = home / ".local" / "share" / "uv" / "python" if home else None
+    offline = {
+        "go_modules": _offline_state("GOMODCACHE", go_fallback, root),
+        "uv_cache": _offline_state("UV_CACHE_DIR", uv_cache_fallback, root),
+        "uv_python": _offline_state("UV_PYTHON_INSTALL_DIR", uv_python_fallback, root),
+    }
+    return {"tools": tools, "offline": offline}
+
+
+def _classify_probe(probe, thread, root, runtime=None):
+    readiness = _readiness_report()
+    unknown = set()
+
+    def done(code):
+        readiness["unknown"] = sorted(unknown)
+        return code, readiness
+
     if not probe:
-        return "no_probe"
+        unknown.add("probe")
+        return done("no_probe")
     try:
         data = RESUME["read"](probe)
-        host, uid = local_identity()
-        if not isinstance(data, dict):
-            return "invalid_probe"
-        if (data["host"], data["uid"]) != (host, uid):
-            return "scope_mismatch"
-        identity = [host, uid, thread, data["workspace"]]
-        if not all(isinstance(value, str) and value for value in identity):
-            return "identity_missing"
-        # Match Go's JSON encoding of the scope tuple, including HTML escaping.
-        wire = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
-        for char in "&<>\u2028\u2029":
-            wire = wire.replace(char, "\\u%04x" % ord(char))
-        if (data["scope"] != hashlib.sha256(wire.encode()).hexdigest()
-                or Path(data["workspace"]) != root):
-            return "scope_mismatch"
-        if runtime is not None:
-            runtime["version"] = data.get("version")
-        if data.get("dispatch_tools") is not True:
-            return "query_only"
-        if data.get("self_check") != "passed":
-            return "check_required"
-        permission = data.get("project_permission")
-        if (permission in ("read-only", "workspace-write")
-                and data.get("key_present") is True and data.get("socket_length_ok") is True
-                and data.get("cli_on_path") is True
-                and data.get("dispatch_enabled") is True and data.get("paused") is False):
-            return permission
-        return "disabled"
     except (KeyError, TypeError, ValueError, OSError, RecursionError):
-        return "invalid_probe"
+        unknown.add("probe")
+        return done("invalid_probe")
+    if not isinstance(data, dict):
+        unknown.add("probe")
+        return done("invalid_probe")
 
+    root = Path(root)
+    workspace = data.get("workspace")
+    workspace_ok = type(workspace) is str and bool(workspace)
+    directory_mismatch = False
+    if not workspace_ok:
+        unknown.add("workspace")
+    else:
+        try:
+            if Path(workspace) == root:
+                readiness["directory"] = "ready"
+            else:
+                readiness["directory"] = "mismatch"
+                directory_mismatch = True
+        except (TypeError, ValueError, OSError):
+            unknown.add("workspace")
+
+    host = data.get("host")
+    uid = data.get("uid")
+    host_ok = type(host) is str and bool(host)
+    uid_ok = type(uid) is str and bool(uid)
+    thread_ok = type(thread) is str and bool(thread)
+    if not host_ok:
+        unknown.add("host")
+    if not uid_ok:
+        unknown.add("uid")
+    if not thread_ok:
+        unknown.add("thread")
+    local_ok = True
+    try:
+        local_host, local_uid = local_identity()
+    except (OSError, ValueError):
+        local_ok = False
+        unknown.add("local_identity")
+
+    scope = data.get("scope")
+    scope_ok = type(scope) is str and bool(scope)
+    if not scope_ok:
+        unknown.add("scope")
+    identity_mismatch = False
+    if local_ok and host_ok and uid_ok and (host, uid) != (local_host, local_uid):
+        identity_mismatch = True
+    if host_ok and uid_ok and thread_ok and workspace_ok and scope_ok and local_ok:
+        if scope != _scope_digest(host, uid, thread, workspace):
+            identity_mismatch = True
+    if identity_mismatch:
+        readiness["identity"] = "mismatch"
+    elif not local_ok:
+        readiness["identity"] = "unknown"
+    elif not (host_ok and uid_ok and thread_ok and workspace_ok and scope_ok):
+        readiness["identity"] = "missing"
+    else:
+        readiness["identity"] = "ready"
+
+    if runtime is not None and readiness["directory"] == "ready" and readiness["identity"] == "ready":
+        runtime["version"] = data.get("version")
+
+    self_check = data.get("self_check")
+    if self_check in ("passed", "stale"):
+        readiness["self_check"] = self_check
+    else:
+        unknown.add("self_check")
+
+    permission = data.get("project_permission")
+    if permission is None or permission == "":
+        readiness["project"] = "missing"
+    elif permission not in ("read-only", "workspace-write"):
+        unknown.add("project_permission")
+    else:
+        changed = data.get("project_changed")
+        if changed is not None and type(changed) is not bool:
+            unknown.add("project_changed")
+            changed = None
+        if changed is True or (changed is None and self_check == "stale"):
+            readiness["project"] = "changed"
+        elif changed is False:
+            readiness["project"] = "changed" if self_check == "stale" else "ready"
+        elif changed is None and self_check == "passed":
+            readiness["project"] = "ready"
+        else:
+            unknown.add("project_changed")
+
+    key_present = data.get("key_present")
+    if type(key_present) is bool:
+        readiness["credentials"] = "present" if key_present else "missing"
+    else:
+        unknown.add("key_present")
+
+    paused = data.get("paused")
+    if type(paused) is bool:
+        readiness["paused"] = paused
+    else:
+        unknown.add("paused")
+
+    blocked = data.get("project_configuration_blocked")
+    if type(blocked) is bool:
+        readiness["conflict"]["project_configuration"] = "blocked" if blocked else "none"
+    else:
+        unknown.add("project_configuration_blocked")
+
+    workspace_active = data.get("workspace_active")
+    workspace_write = data.get("workspace_write_active")
+    # A controller scope may own multiple independent read-only threads.
+    active_ok = type(workspace_active) is int and workspace_active >= 0
+    write_ok = type(workspace_write) is int and workspace_write >= 0
+    if data.get("capacity_full") is True:
+        readiness["conflict"]["concurrency"] = "capacity_full"
+    elif write_ok and workspace_write > 0:
+        readiness["conflict"]["concurrency"] = "write_busy"
+    elif active_ok and write_ok and workspace_active == 0 and workspace_write == 0:
+        readiness["conflict"]["concurrency"] = "clear"
+    elif active_ok and write_ok and workspace_active > 0 and workspace_write == 0:
+        readiness["conflict"]["concurrency"] = "read_only_active"
+    else:
+        unknown.add("workspace_activity")
+
+    dispatch_enabled = data.get("dispatch_enabled")
+    if type(dispatch_enabled) is bool:
+        readiness["dispatch"] = "enabled" if dispatch_enabled else "disabled"
+    else:
+        unknown.add("dispatch_enabled")
+
+    dispatch_tools = data.get("dispatch_tools")
+    if type(dispatch_tools) is bool:
+        readiness["tools"]["dispatch"] = "ready" if dispatch_tools else "missing"
+    else:
+        unknown.add("dispatch_tools")
+    cli_on_path = data.get("cli_on_path")
+    if type(cli_on_path) is bool:
+        readiness["tools"]["codex"] = "ready" if cli_on_path else "missing"
+    else:
+        unknown.add("cli_on_path")
+    socket_ok = data.get("socket_length_ok")
+    if type(socket_ok) is bool:
+        readiness["tools"]["socket"] = "ready" if socket_ok else "too_long"
+    else:
+        unknown.add("socket_length_ok")
+
+    readiness["unknown"] = sorted(unknown)
+    if not local_ok:
+        return "invalid_probe", readiness
+    if host_ok and uid_ok and (host, uid) != (local_host, local_uid):
+        return "scope_mismatch", readiness
+    if not host_ok or not uid_ok or not thread_ok:
+        return "identity_missing", readiness
+    if not workspace_ok or not scope_ok or directory_mismatch or identity_mismatch:
+        return "scope_mismatch", readiness
+    if readiness["identity"] != "ready":
+        return "invalid_probe", readiness
+    if dispatch_tools is not True:
+        return "query_only", readiness
+    if self_check != "passed":
+        return "check_required", readiness
+
+    concurrency = readiness["conflict"]["concurrency"]
+    concurrency_ok = concurrency in ("clear", "read_only_active", "unknown")
+    if permission == "workspace-write":
+        concurrency_ok = concurrency in ("clear", "unknown")
+    eligible = (
+        readiness["project"] == "ready"
+        and readiness["credentials"] == "present"
+        and readiness["paused"] is False
+        and readiness["conflict"]["project_configuration"] in ("none", "unknown")
+        and concurrency_ok
+        and readiness["dispatch"] == "enabled"
+        and readiness["tools"]["dispatch"] == "ready"
+        and readiness["tools"]["codex"] == "ready"
+        and readiness["tools"]["socket"] == "ready"
+        and data.get("project_changed", False) is False
+        and data.get("project_configuration_blocked", False) is False
+        and data.get("capacity_full", False) is False
+    )
+    if eligible:
+        return permission, readiness
+    return "disabled", readiness
+
+
+def delegation(probe, thread, root, runtime=None):
+    return _classify_probe(probe, thread, root, runtime)[0]
 
 def current_thread():
     return os.getenv("CODEX_THREAD_ID")
@@ -168,11 +502,23 @@ def preflight(root, issue, probe=None, event=None, reason=None, details=None):
             or not re.fullmatch(rf"(feat|fix|refactor)/{issue}-[a-z0-9]+(-[a-z0-9]+)*", branch)):
         raise ValueError("Expected a linked worktree on the requested issue branch")
     thread = current_thread()
-    permission = delegation(probe, thread, root)
+    permission, readiness = _classify_probe(probe, thread, root)
+    dependencies = doctor()
+    worker = worker_readiness(root)
+    readiness["tools"].update(worker["tools"])
+    readiness["offline"].update(worker["offline"])
+    for name in ("git", "gh"):
+        if name in dependencies["missing"]:
+            readiness["tools"][name] = "missing"
+        elif name in dependencies["outside_path"]:
+            readiness["tools"][name] = "outside_path"
+        else:
+            readiness["tools"][name] = "ready"
+    readiness["tools"]["dependencies"] = dependencies
     report = dict(issue=issue, branch=branch, worktree=str(root), commit=git(root, "rev-parse", "HEAD"),
                   session=hashlib.sha256(thread.encode()).hexdigest() if thread else None,
-                  dependencies=doctor(), writable=os.access(root, os.W_OK),
-                  delegation=permission, modes=["independent"])
+                  dependencies=dependencies, writable=os.access(root, os.W_OK),
+                  delegation=permission, readiness=readiness, modes=["independent"])
     if permission in ("read-only", "workspace-write"):
         report["modes"].append("delegated")
     if event or reason:

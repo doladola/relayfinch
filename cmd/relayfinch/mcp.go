@@ -82,10 +82,11 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 			"uid": c.uid, "workspace": c.dir, "scope": scope, "version": pluginVersion,
 			"key_present": os.Getenv(key) != "", "self_check": "unknown", "dispatch_enabled": false,
 			"cli_on_path": findCodex(c.dir) != "", "socket_length_ok": len(filepath.Join(c.home, "run", "12345678901234")) < 104,
+			"project_configuration_blocked": projectBlocked(c.dir),
 		}
 		info["dispatch_tools"] = c.dispatch
 		if c.dispatch {
-			c.describeGrant(ctx, info)
+			c.describeGrant(ctx, info, scope)
 		}
 		return nil, info, nil
 	case "relayfinch_status":
@@ -162,7 +163,23 @@ func snapshotDB(dir string) (*sql.DB, error) {
 	return sql.Open("sqlite", u.String())
 }
 
-func (c *connection) describeGrant(ctx context.Context, info obj) {
+func describeActivity(tx *sql.Tx, dir, scope string, info obj) {
+	defer func() { _ = recover() }()
+	var active, workspaceActive, workspaceWrite, scopeActive int
+	workspaceKey := digest(dir)
+	check(tx.QueryRow(`SELECT count(*),
+		coalesce(sum(CASE WHEN json_extract(data,'$.WorkspaceKey')=? THEN 1 ELSE 0 END),0),
+		coalesce(sum(CASE WHEN json_extract(data,'$.WorkspaceKey')=? AND json_extract(data,'$.Permission')='workspace-write' THEN 1 ELSE 0 END),0),
+		coalesce(sum(CASE WHEN scope=? THEN 1 ELSE 0 END),0)
+		FROM tasks WHERE active=1`, workspaceKey, workspaceKey, scope).Scan(&active, &workspaceActive, &workspaceWrite, &scopeActive))
+	info["active_tasks"] = active
+	info["capacity_full"] = active >= cfg.Max
+	info["workspace_active"] = workspaceActive
+	info["workspace_write_active"] = workspaceWrite
+	info["scope_active"] = scopeActive
+}
+
+func (c *connection) describeGrant(ctx context.Context, info obj, scope string) {
 	conn, err := snapshotDB(c.home)
 	check(err)
 	if conn == nil {
@@ -171,21 +188,38 @@ func (c *connection) describeGrant(ctx context.Context, info obj) {
 	defer conn.Close()
 	tx := must(conn.BeginTx(ctx, nil))
 	defer tx.Rollback()
+	describeActivity(tx, c.dir, scope, info)
+	paused := flag(tx, "disabled") != "" || flag(tx, "pause") != ""
 	g := projectPermission(tx, c.identity)
 	if g.Permission == "" {
+		info["paused"] = paused
+		info["dispatch_enabled"] = false
 		return
 	}
 	info["project_permission"] = g.Permission
 	info["provider"] = provider
 	info["data_scope"] = transferScope
 	info["checked_at"] = g.Checked
+	changed := projectChanged(g)
+	info["project_changed"] = changed
 	info["self_check"] = "passed"
-	if g.Binary != exe || g.Build != projectBuild(g.CLI) {
+	if changed {
 		info["self_check"] = "stale"
-		return
 	}
-	info["paused"] = flag(tx, "disabled") != "" || flag(tx, "pause") != ""
-	info["dispatch_enabled"] = info["key_present"] == true && info["paused"] == false && info["socket_length_ok"] == true && !projectBlocked(c.dir)
+	info["paused"] = paused
+	info["dispatch_enabled"] = !changed && info["key_present"] == true && !paused && info["socket_length_ok"] == true && !projectBlocked(c.dir)
+}
+
+func projectChanged(g projectGrant) (changed bool) {
+	if g.Binary != exe || g.CLI == "" {
+		return true
+	}
+	defer func() {
+		if recover() != nil {
+			changed = true
+		}
+	}()
+	return g.Build != projectBuild(g.CLI)
 }
 
 func readSnapshot(ctx context.Context, dir, scope string) (obj, error) {

@@ -59,10 +59,11 @@ relayfinch ack EVENT
 
 允许修改工作区时，先运行 `relayfinch authorize workspace-write`，再提交 `develop` 任务。请等同目录的写入和测试结束后再开始下一项修改。
 
-新版 `develop` 模板默认使用 `max` 推理等级，`explore` 保持 `low`。任务默认限时 30 分钟。运行中的开发任务在剩余 5 分钟和 2 分钟时会尝试自动收尾。提醒不会延长时限，仍可能消耗额度。详见[开发任务的时间和用量](PLUGIN.md#开发任务的时间和用量)。
+新版 `develop` 模板默认使用 `max` 推理等级，`explore` 保持 `low`。任务默认限时 30 分钟（1800 秒）。`develop` 可显式传 `--timeout-seconds 1800` 或 `--timeout-seconds 3600`（别名 `--timeout`）设置本次任务时限，不修改全局设置；`explore` 或非法值会被拒绝且不创建任务。`send` 不继承父任务时限，省略时使用默认 1800 秒。同一 `request_id` 只有内容和时限一致才幂等去重，改变时限会返回 `request_conflict`。运行中的开发任务在剩余 5 分钟和 2 分钟时会尝试自动收尾。提醒不会延长时限，仍可能消耗额度。详见[开发任务的时间和用量](PLUGIN.md#开发任务的时间和用量)。
 
 ```sh
 relayfinch run develop --request-id change-001 "仅修改参数解析测试，覆盖缺少参数值的情况，运行相关测试并报告退出码"
+relayfinch run develop --request-id change-long-001 --timeout-seconds 3600 "修复导出时的换行处理并运行对应测试"
 ```
 
 写入任务会在工作区创建 `.relayfinch-tmp-*`，存放临时文件和 Go 编译缓存。正常结束后会清理，强制终止可能留下目录。需要外部 Go 模块时，预先准备依赖并将 `GOMODCACHE` 设为绝对路径。该设置不会增加网络或写入权限。
@@ -71,7 +72,10 @@ relayfinch run develop --request-id change-001 "仅修改参数解析测试，�
 
 ```sh
 relayfinch send THREAD --parent-task TASK --request-id change-002 "请补充空字符串用例，并重新运行相关测试"
+relayfinch send THREAD --parent-task TASK --request-id change-003 --timeout-seconds 1800 "定向修正并重新运行测试"
 ```
+
+`send` 的显式时限同样仅支持 `develop` 的 1800 或 3600 秒，且不会继承父任务剩余时间。
 
 ## 查看进度与停止任务
 
@@ -111,6 +115,6 @@ relayfinch send THREAD --parent-task TASK --request-id change-002 "请补充空�
 ## 通知与卸载
 
 1. 用 `relayfinch hook-config plan` 查看拟添加的 Hook。需要通知时运行 `relayfinch hook-config apply`，再在 Codex 中逐项审阅并信任。原配置备份在同目录的 `relayfinch-hooks-backup.json`。已有备份或检测到 relayfinch 配置时，工具会停止。
-2. `PostToolUse` 只跟踪本次回执。`UserPromptSubmit` 在下次请求时最多补充十条活动或未读提示。也可以改用 `SessionStart`，两者选一。未收到通知时用 `relayfinch collect` 查询。
+2. `PostToolUse` 只跟踪本次回执。`UserPromptSubmit` 在下次请求时最多补充十条活动或未读提示。也可以改用 `SessionStart`，两者选一。Hook 可选，`hook_timeout_seconds` 默认 1920 秒，兼容默认 1800 秒任务；显式 3600 秒任务可能在 Hook 超时后仍在运行。无论是否启用 Hook 或是否收到通知，都可用 `relayfinch collect` 或 `relayfinch wait --any` 无通知收取结果。Hook 不确认事件、不恢复任务，也不唤醒已结束的回合。
 3. 升级或卸载前，用 `relayfinch disable` 暂停新任务，在各原会话确认任务已经结束。配置过通知时先执行 `relayfinch hook-config restore`。如果配置已被手动修改，工具会拒绝覆盖。
 4. 从发行包运行 `relayfinch upgrade` 或 `relayfinch uninstall`。活动任务、未知安装或本地修改可能阻止替换。`relayfinch rollback` 可恢复上一份完整安装。卸载保留备份和 `~/.relayfinch` 中的私有数据。恢复使用时记得执行 `relayfinch enable`。

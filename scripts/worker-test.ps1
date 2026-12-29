@@ -132,6 +132,42 @@ function Find-Python {
     return $null
 }
 
+function Find-Uv {
+    $found = Find-OnPath 'uv'
+    if ($found) { return $found }
+    if ($env:USERPROFILE -and [IO.Path]::IsPathFullyQualified($env:USERPROFILE)) {
+        foreach ($relative in @('.local\bin\uv.exe', '.cargo\bin\uv.exe')) {
+            try {
+                $found = Resolve-UsableFile ([IO.Path]::Combine($env:USERPROFILE, $relative))
+                if ($found) { return $found }
+            } catch {
+            }
+        }
+    }
+    return $null
+}
+
+function Get-OfflineCache([string]$Current, [string]$Fallback) {
+    $known = $null
+    try {
+        if ($Fallback -and [IO.Path]::IsPathFullyQualified($Fallback)) {
+            $known = Resolve-UsableDirectory $Fallback
+        }
+    } catch {
+        $known = $null
+    }
+    if ($Current -and [IO.Path]::IsPathFullyQualified($Current)) {
+        try {
+            $full = [IO.Path]::GetFullPath($Current)
+            if (Resolve-UsableDirectory $full) { return @{ Action = 'keep' } }
+        } catch {
+        }
+    }
+    if ($known) { return @{ Action = 'set'; Value = $known } }
+    if ($Current) { return @{ Action = 'remove' } }
+    return @{ Action = 'keep' }
+}
+
 function Get-GoModuleCache {
     $fallback = $null
     try {
@@ -159,7 +195,7 @@ function Get-GoModuleCache {
 
 $allArgs = @($args)
 if ($allArgs.Count -eq 0) {
-    [Console]::Error.WriteLine('usage: ./scripts/worker-test.ps1 <go|gofmt|python> [arguments...]')
+    [Console]::Error.WriteLine('usage: ./scripts/worker-test.ps1 <go|gofmt|python|uv> [arguments...]')
     exit $usageExit
 }
 $toolName = ([string]$allArgs[0]).ToLowerInvariant()
@@ -174,6 +210,7 @@ switch ($toolName) {
         $executable = Find-Python
         $prefixArgs = @('-I', '-B')
     }
+    'uv' { $executable = Find-Uv }
     default {
         [Console]::Error.WriteLine("worker-test: unsupported tool: $toolName")
         exit $usageExit
@@ -203,6 +240,30 @@ if ($toolName -eq 'go' -or $toolName -eq 'gofmt') {
     switch ($cache.Action) {
         'set' { $psi.Environment['GOMODCACHE'] = [string]$cache.Value }
         'remove' { [void]$psi.Environment.Remove('GOMODCACHE') }
+    }
+}
+
+if ($toolName -eq 'uv') {
+    $psi.Environment['UV_NO_CONFIG'] = '1'
+    $psi.Environment['UV_OFFLINE'] = '1'
+    $psi.Environment['UV_PYTHON_DOWNLOADS'] = 'never'
+    $uvCache = ''
+    if ($env:USERPROFILE -and [IO.Path]::IsPathFullyQualified($env:USERPROFILE)) {
+        $uvCache = [IO.Path]::Combine([string[]]@($env:USERPROFILE, '.relayfinch-dev', 'uv-cache'))
+    }
+    $cache = Get-OfflineCache $env:UV_CACHE_DIR $uvCache
+    switch ($cache.Action) {
+        'set' { $psi.Environment['UV_CACHE_DIR'] = [string]$cache.Value }
+        'remove' { [void]$psi.Environment.Remove('UV_CACHE_DIR') }
+    }
+    $uvPython = ''
+    if ($env:APPDATA -and [IO.Path]::IsPathFullyQualified($env:APPDATA)) {
+        $uvPython = [IO.Path]::Combine([string[]]@($env:APPDATA, 'uv', 'python'))
+    }
+    $pythonDir = Get-OfflineCache $env:UV_PYTHON_INSTALL_DIR $uvPython
+    switch ($pythonDir.Action) {
+        'set' { $psi.Environment['UV_PYTHON_INSTALL_DIR'] = [string]$pythonDir.Value }
+        'remove' { [void]$psi.Environment.Remove('UV_PYTHON_INSTALL_DIR') }
     }
 }
 

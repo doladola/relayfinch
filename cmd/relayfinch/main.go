@@ -8,9 +8,16 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+func parseTimeoutSeconds(raw string) int {
+	n, err := strconv.Atoi(raw)
+	require(err == nil && validExplicitTimeout(n), "invalid_timeout")
+	return n
+}
 
 var attachDebug = func(*exec.Cmd) {}
 var resources string
@@ -142,6 +149,12 @@ func main() {
 			i++
 			require(i < len(args), "missing_value")
 			opts[a] = args[i]
+		case "--timeout-seconds", "--timeout":
+			_, duplicate := opts["--timeout-seconds"]
+			require((cmd == "run" || cmd == "send") && !duplicate, "invalid_timeout")
+			i++
+			require(i < len(args), "missing_value")
+			opts["--timeout-seconds"] = args[i]
 		default:
 			require(!strings.HasPrefix(a, "--"), "unknown_option")
 			pos = append(pos, a)
@@ -195,6 +208,11 @@ func main() {
 	case "unpause":
 		setFlag("pause", "")
 	case "run", "send":
+		var timeoutSeconds *int
+		if raw, ok := opts["--timeout-seconds"]; ok {
+			n := parseTimeoutSeconds(raw)
+			timeoutSeconds = &n
+		}
 		name, thread := "", ""
 		if cmd == "send" {
 			require(id != "", "thread_required")
@@ -211,7 +229,7 @@ func main() {
 		} else {
 			prompt = pos[0]
 		}
-		t, fresh := reserve(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "")
+		t, fresh := reserveWithTimeout(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "", "", timeoutSeconds)
 		t = handoff(t, fresh, prompt)
 		printJSON(obj{"relayfinch": "accepted", "task": t.ID, "state": t.State, "thread": t.Thread})
 		return
