@@ -34,6 +34,8 @@ RelayFinch 为总控智能体管理委派任务的执行。人决定方向、重
 4. **交付。** delivery.go 检查结构化结果和执行证据。hook.go 尝试通知。用户仍可主动查询。模型返回 completed、交付格式正确、评审通过分别代表三种判断。
 5. **恢复。** recover.go 利用历史和进程状态核对不确定任务。若不能证明任务已停止，保留不确定状态和占用的名额。不要仅凭连接断开就重新发送任务。
 
+Worker 每次接管时在私有 Home 写入 `config.toml` 和 `model-catalog.json`，通过绝对路径 `model_catalog_json` 加载受控目录，不读取用户个人模型配置。目录为 `deepseek-v4.1-flash` 声明 1,048,576 上下文和最大窗口、95% 有效窗口、10,000 token 截断预算、`none`/`low`/`high`/`max` 四档和 `shell_command`，且仅在 `workspace-write` 任务声明 `apply_patch_tool_type=freeform`；只读目录不声明补丁，也不新增可写根。OpenCode Go 路由、模型目录默认档位（`default_reasoning_level = "high"`）、隔离、工具边界和权限保持不变；该目录默认值不改变任务模板，仍为 `develop` 使用 `max`、`explore` 使用 `low`。这些是客户端声明，服务端实际上下文上限未实测。
+
 ## 委派包的离线自检
 
 `relayfinch_self_check` 先用 `requestScope` 复核会话、主机、用户和实际目录，再以同一身份在该目录启动当前程序的固定 `self-check` 子命令。身份由 MCP 父进程确认，CLI 报告只提供版本和检查结果。独立子进程隔离自检对全局工作区、账本、凭证和端点的修改。该工具不经过任务授权流程，也不写入项目许可。每个 MCP 进程一次只运行一个自检。
@@ -80,3 +82,5 @@ Shell `file_changes` 仅在批次比较完整有效时写入已知整数（包�
 调试使用私有账本独立表 debug_traces，首次心跳、后续约每 30 秒及退出时按作用域和活动 PID 校验后单独写入。恢复保留最近检查点，不能把历史事件当作实时观察。时间线按监督进程单调时钟记录毫秒偏移，首写与截止时间按任务创建计。终态快照、断连、截断和存储失败分别标记。调试写入失败不改变交付，账本整体故障仍按原流程处理。
 
 Worker 可在原交付 JSON 的 journal 中附上最多 8 条阶段、原因、下一步枚举。只解析不超过 64 KiB 的消息，拒绝额外字段或任意文本。调试表不存提示词、原始输出、命令、路径、凭证或思维链。原交付保留原有保存语义。禁止为了调试开放工具、重放请求或修改权限。
+
+调试另记录 `thread/tokenUsage/updated.tokenUsage.modelContextWindow` 的有效正整数值到 `model_context_window` 与 full 时间线的 `usage` 样本；缺失或非法值不会用目录声明补齐，未收到有效正整数时保持为 `null`。`off` 不建立调试记录，也不采集该字段。

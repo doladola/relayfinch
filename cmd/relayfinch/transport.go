@@ -163,6 +163,9 @@ func forwardGoModCache() string {
 	return dir
 }
 func workerConfig(home, permission, scratch string) {
+	require(permission == "read-only" || permission == "workspace-write", "invalid_permission")
+	catalogPath := must(filepath.Abs(filepath.Join(home, workerCatalogFile)))
+	check(os.WriteFile(catalogPath, workerModelCatalog(permission), 0600))
 	temp := scratch
 	env := "DELEGATE_WORKER = \"1\"\nRELAYFINCH_WORKER = \"1\"\nPATH = " + encode(toolPath())
 	if temp != "" {
@@ -175,6 +178,7 @@ func workerConfig(home, permission, scratch string) {
 	}
 	content := `model_provider = "opencode-go"
 model = "deepseek-v4.1-flash"
+model_catalog_json = ` + encode(catalogPath) + `
 approval_policy = "never"
 allow_login_shell = false
 web_search = "disabled"

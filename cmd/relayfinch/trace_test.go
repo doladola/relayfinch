@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -109,5 +110,62 @@ func TestDebugLoopback(t *testing.T) {
 	f.reject("debug_unavailable", "debug-report", id)
 	if f.wait(id).Delivery != "valid" {
 		t.Fatal("clean changed delivery")
+	}
+}
+
+func TestDebugModelContextWindow(t *testing.T) {
+	timeoutDB(t)
+	off, _ := reserveDebug("window-off", "", "", "explore", "fixture", "", false, "", nil, "off", false)
+	if off.DebugMode != "" || off.trace != nil {
+		t.Fatal("off mode created trace state")
+	}
+	var absent *debugTrace
+	absent.observe(obj{"method": "thread/tokenUsage/updated"}, obj{"tokenUsage": obj{"modelContextWindow": 996147.0}})
+
+	known := &debugTrace{Mode: "full", start: time.Now()}
+	update := obj{"method": "thread/tokenUsage/updated"}
+	known.observe(update, obj{"tokenUsage": obj{"modelContextWindow": 996147.0, "last": obj{"inputTokens": 12.0}}})
+	if known.ModelWindow == nil || *known.ModelWindow != 996147 {
+		t.Fatalf("model window = %v", known.ModelWindow)
+	}
+	if got := known.Timeline[len(known.Timeline)-1]["modelContextWindow"]; got != int64(996147) {
+		t.Fatalf("timeline model window = %#v", got)
+	}
+	known.observe(update, obj{"tokenUsage": obj{"last": obj{"inputTokens": 20.0}}})
+	if known.ModelWindow == nil || *known.ModelWindow != 996147 {
+		t.Fatalf("known model window lost: %v", known.ModelWindow)
+	}
+
+	for name, payload := range map[string]obj{
+		"missing":    {"tokenUsage": obj{"last": obj{"inputTokens": 10.0}}},
+		"null":       {"tokenUsage": obj{"modelContextWindow": nil}},
+		"negative":   {"tokenUsage": obj{"modelContextWindow": -1.0}},
+		"zero":       {"tokenUsage": obj{"modelContextWindow": 0.0}},
+		"fractional": {"tokenUsage": obj{"modelContextWindow": 996147.5}},
+		"string":     {"tokenUsage": obj{"modelContextWindow": "996147"}},
+		"overflow":   {"tokenUsage": obj{"modelContextWindow": float64(1 << 53)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			unknown := &debugTrace{Mode: "full", start: time.Now()}
+			unknown.observe(update, payload)
+			if unknown.ModelWindow != nil {
+				t.Fatalf("unknown model window = %v", *unknown.ModelWindow)
+			}
+			data := unpack(encode(unknown))
+			if value, ok := data["model_context_window"]; !ok || value != nil {
+				t.Fatalf("unknown model window = %#v (present=%v)", value, ok)
+			}
+			if strings.Contains(encode(unknown.Timeline), "modelContextWindow") {
+				t.Fatalf("unknown model window added to timeline: %s", encode(unknown.Timeline))
+			}
+		})
+	}
+
+	var legacy debugTrace
+	if err := json.Unmarshal([]byte(`{"mode":"full","usage_updates":1,"peak_input_tokens":400}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.ModelWindow != nil || legacy.Mode != "full" || legacy.Peak == nil || *legacy.Peak != 400 {
+		t.Fatalf("legacy trace changed: %+v", legacy)
 	}
 }

@@ -33,6 +33,7 @@ type debugTrace struct {
 	Disconnects    int            `json:"disconnects"`
 	Samples        int            `json:"usage_updates"`
 	Peak           *int64         `json:"peak_input_tokens"`
+	ModelWindow    *int64         `json:"model_context_window"`
 	Bytes          int64          `json:"observed_output_bytes"`
 	Missing        int            `json:"unknown_output_sizes"`
 	Timeline       []obj          `json:"timeline,omitempty"`
@@ -83,8 +84,14 @@ func (d *debugTrace) observe(m, p obj) {
 	switch m["method"] {
 	case "thread/tokenUsage/updated":
 		d.Samples++
-		last := sub(sub(p, "tokenUsage"), "last")
+		usage := sub(p, "tokenUsage")
+		last := sub(usage, "last")
 		fields := obj{}
+		if n, ok := usage["modelContextWindow"].(float64); ok && n > 0 && n < 1<<53 && n == float64(int64(n)) {
+			v := int64(n)
+			d.ModelWindow = &v
+			fields["modelContextWindow"] = v
+		}
 		for _, key := range []string{"inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens"} {
 			if n, ok := last[key].(float64); ok && n >= 0 && n < 1<<53 {
 				fields[key] = int64(n)
