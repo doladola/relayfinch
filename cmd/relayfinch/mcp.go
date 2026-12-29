@@ -307,6 +307,10 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 		check(json.Unmarshal([]byte(data), &t))
 		row := obj{"task_id": id, "state": t.State, "phase": t.Phase, "unread_event": event.String}
 		if in.Task != "" || in.Request != "" {
+			if t.DebugMode != "" {
+				row["debug"] = t.DebugMode
+				row["debug_failed"] = t.DebugFailed
+			}
 			row["finished"] = t.Finished > 0
 			row["template"] = t.Template
 			row["model"] = t.Model

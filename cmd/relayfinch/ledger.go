@@ -21,6 +21,9 @@ func validExplicitTimeout(seconds int) bool {
 }
 
 type task struct {
+	DebugMode                                                                            string `json:",omitempty"`
+	DebugFailed                                                                          bool   `json:",omitempty"`
+	trace                                                                                *debugTrace
 	Project                                                                              string `json:",omitempty"`
 	WorkspaceKey                                                                         string `json:",omitempty"`
 	ID, Request, Parent, Home, Thread, Turn, Model, Effort, Permission, Template, Config string
@@ -100,6 +103,13 @@ func reserveTask(req, thread, parent, name, prompt, effort string, write bool, r
 	return reserveWithTimeout(req, thread, parent, name, prompt, effort, write, revision, nil)
 }
 func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int) (*task, bool) {
+	return reserveDebug(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, "", false)
+}
+func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm bool) (*task, bool) {
+	if mode == "off" {
+		mode = ""
+	}
+	require((mode == "" || mode == "basic" || mode == "full") && confirm == (mode == "full"), "invalid_debug")
 	require(req != "" && len(req) <= 128 && prompt != "", "request_and_prompt_required")
 	if timeoutSeconds != nil {
 		require(validExplicitTimeout(*timeoutSeconds), "invalid_timeout")
@@ -109,6 +119,9 @@ func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write 
 	identity := []any{thread, parent, name, prompt, effort, write}
 	if timeoutSeconds != nil && *timeoutSeconds != cfg.Timeout {
 		identity = append(identity, *timeoutSeconds)
+	}
+	if mode != "" {
+		identity = append(identity, mode)
 	}
 	hash := digest(identity)
 	tx := must(db.Begin())
@@ -178,6 +191,7 @@ func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write 
 	}
 	require(slices.Contains(efforts, effort), "invalid_effort")
 	t.Permission = p.Permission
+	t.DebugMode = mode
 	t.Template = name
 	t.Effort = effort
 	if timeoutSeconds != nil {

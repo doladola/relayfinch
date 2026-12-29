@@ -49,6 +49,7 @@ func (t *task) recordEvidenceWithFileChanges(it obj, at int64, salt []byte, file
 			e["error_class"] = commandFailure(output)
 		}
 	}
+	t.trace.tool(e, t.FirstWriteSeconds != nil)
 	t.Evidence = append(t.Evidence, e)
 }
 
@@ -150,5 +151,6 @@ func (t *task) autoWrapUp(send func(string, obj) int) {
 	if !t.wrapUpAllowed() || now() >= t.Deadline {
 		return
 	}
+	t.trace.event("wrap_up", obj{"stage": stage})
 	send("turn/steer", obj{"threadId": t.Thread, "expectedTurnId": t.Turn, "input": []obj{{"type": "text", "text": message}}})
 }

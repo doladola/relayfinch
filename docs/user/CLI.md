@@ -118,3 +118,19 @@ relayfinch send THREAD --parent-task TASK --request-id change-003 --timeout-seco
 2. `PostToolUse` 只跟踪本次回执。`UserPromptSubmit` 在下次请求时最多补充十条活动或未读提示。也可以改用 `SessionStart`，两者选一。Hook 可选，`hook_timeout_seconds` 默认 1920 秒，兼容默认 1800 秒任务；显式 3600 秒任务可能在 Hook 超时后仍在运行。无论是否启用 Hook 或是否收到通知，都可用 `relayfinch collect` 或 `relayfinch wait --any` 无通知收取结果。Hook 不确认事件、不恢复任务，也不唤醒已结束的回合。
 3. 升级或卸载前，用 `relayfinch disable` 暂停新任务，在各原会话确认任务已经结束。配置过通知时先执行 `relayfinch hook-config restore`。如果配置已被手动修改，工具会拒绝覆盖。
 4. 从发行包运行 `relayfinch upgrade` 或 `relayfinch uninstall`。活动任务、未知安装或本地修改可能阻止替换。`relayfinch rollback` 可恢复上一份完整安装。卸载保留备份和 `~/.relayfinch` 中的私有数据。恢复使用时记得执行 `relayfinch enable`。
+
+## 调试单次 Worker 任务
+
+需要排查首写慢、上下文增长或提前交付时，在已获授权的 `run` 或 `send` 命令上加 `--debug basic`。默认 `off`，续派需重新选择。仅在用户明确同意详细采集后使用 `--debug full --confirm-debug`。确认只用于 full。更改模式需使用新的请求编号，先核对原任务，避免重复执行。调试不会授予项目或模型权限。启用时会在原请求中添加简短的可选自报格式，可能增加少量 Token。
+
+在原机器、用户、目录和主控会话下，把 TASK_ID 替换成回执里的任务编号。前两条命令离线读取私有账本，输出 JSON 到标准输出。第三条仅清理已结束任务的调试记录。
+
+```text
+relayfinch debug-report TASK_ID
+relayfinch debug-export TASK_ID
+relayfinch debug-clean TASK_ID
+```
+
+- 先读摘要中的 `observations`。对照 `commands_before_first_write`、重复读命令次数 `repeated_reads`、输出字节数和首个、峰值、最近一次输入 Token 数，看时间是否主要花在反复读取上。首写只表明观察到文件变化，需独立核验有效成果。
+- 比较 `worker_reported` 中的自述、`supervisor_reason` 和 `observations.deadline_triggered`。自述可省略，不能作为超时或验收证明。缺失或 null 表示未知，计数仅覆盖已观察事件。断连、未写入终态快照、存储失败时可能缺少尾部记录。
+- full 的导出另含最多 1024 条时间线事件，超出数量见 `dropped_events`。命令指纹只供任务内比对。不要把导出文件放入仓库或未经确认外发。清理不会删除既有任务、原交付（可能含自述）、运行时历史或自行保存的副本。
