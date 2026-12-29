@@ -123,3 +123,7 @@ go test -count=1 -timeout 7m ./...
 ## 桌面客户端
 
 按[Windows Desktop 隔离验收](DESKTOP.md)区分模拟回归、真实会话与清理结果。
+
+## Worker 调试回归
+
+从仓库根目录在隔离的离线测试环境运行 `go test -count=1 -run 'TestDebug|TestMCPDispatch|TestTaskTimeout' ./cmd/relayfinch`。合成回环须只有一次请求，Worker 自报 deadline 时监督进程仍能正常完成。另查无确认拒绝、作用域、清理、续派不继承、指纹统计、断连记录、截断、脱敏和损坏调试表。不要将个人历史记录复制到夹具。

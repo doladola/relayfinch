@@ -49,6 +49,9 @@ func workerPrompt(t *task, prompt, goos string) string {
 	if tip := windowsWorkerTip(goos); tip != "" {
 		message += " " + tip
 	}
+	if t.DebugMode != "" {
+		message += journalHint
+	}
 	return message + "\n" + prompt
 }
 
@@ -59,6 +62,9 @@ func (t *task) supervise(prompt string) {
 		t.Reason = ""
 	} else {
 		t.Timing = newPhaseTiming(time.Now())
+		if t.DebugMode != "" {
+			t.trace = &debugTrace{Mode: t.DebugMode, start: time.Now()}
+		}
 	}
 	defer func() {
 		if e := recover(); e != nil {
@@ -72,6 +78,7 @@ func (t *task) supervise(prompt string) {
 				t.State = "uncertain"
 			}
 		}
+		t.flushTrace()
 		t.save(t.State != "uncertain")
 	}()
 	home := filepath.Join(root, "homes", t.Home)
@@ -157,6 +164,7 @@ func (t *task) watch(r *rpc, start int) {
 		select {
 		case m := <-r.messages:
 			if m == nil {
+				t.trace.event("disconnect", nil)
 				t.Timing.observe(time.Now(), "disconnect", "", "")
 				time.Sleep(100 * time.Millisecond)
 				require(start != -1, "proxy_lost")
@@ -181,6 +189,7 @@ func (t *task) watch(r *rpc, start int) {
 			if turn := str(p, "turnId"); turn != "" && t.Turn != "" && t.Turn != turn {
 				continue
 			}
+			t.trace.observe(m, p)
 			switch m["method"] {
 			case "turn/started":
 				t.started(sub(p, "turn"))
@@ -208,6 +217,7 @@ func (t *task) watch(r *rpc, start int) {
 				switch it["type"] {
 				case "agentMessage":
 					output = str(it, "text")
+					t.trace.message(output)
 				case "fileChange":
 					writeTracker.nativeChangeCompleted()
 					t.recordEvidence(it, now(), fingerprintKey)
@@ -246,6 +256,9 @@ func (t *task) watch(r *rpc, start int) {
 			require(!dead(t.Server, t.ServerBirth), "server_lost")
 			if now()-beat >= 2 {
 				t.save(false)
+				if t.trace != nil && time.Since(t.trace.saved) >= 30*time.Second {
+					t.flushTrace()
+				}
 				beat = now()
 			}
 			var action, body string
@@ -266,6 +279,7 @@ func (t *task) watch(r *rpc, start int) {
 			}
 			if now() >= t.Deadline && interrupt == 0 {
 				action = "interrupt"
+				t.trace.event("deadline", nil)
 				t.Reason = "timeout_" + t.Activity
 			}
 			if action == "interrupt" {

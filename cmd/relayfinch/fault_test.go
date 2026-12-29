@@ -28,9 +28,13 @@ func TestLostAck(t *testing.T) {
 	defer s.Close()
 	t.Setenv("DROP_ACK", received)
 	f := setup(t, s.URL)
-	args := []string{"run", "--request-id", "r", "hello"}
+	args := []string{"run", "--request-id", "r", "hello", "--debug", "basic"}
 	id := str(unpack(f.run(args...)), "task")
 	x := f.wait(id)
+	observed := sub(unpack(f.run("debug-export", id)), "observations")
+	if observed["disconnects"] != float64(1) || observed["timeline"] != nil {
+		t.Fatal(observed)
+	}
 	if x.Timing == nil || x.Timing.Complete {
 		t.Fatalf("lost acknowledgement must retain only partial timing: %+v", x.Timing)
 	}

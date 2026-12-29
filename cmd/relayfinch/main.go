@@ -122,6 +122,11 @@ func main() {
 	}
 	require(parent != "", "missing_thread_id")
 	scope = taskScope(parent)
+	if cmd == "debug-report" || cmd == "debug-export" || cmd == "debug-clean" {
+		require(len(args) == 2 && args[1] != "", "invalid_arguments")
+		debugCommand(cmd, args[1])
+		return
+	}
 	if strings.HasPrefix(cmd, "plugin-") {
 		require(os.Getenv("RELAYFINCH_EXPECTED_SCOPE") == scope, "scope_mismatch")
 		require(!within(workspace, root) && !within(root, workspace), "workspace_overlaps_private_state")
@@ -143,6 +148,15 @@ func main() {
 		switch a {
 		case "--json", "--any":
 			continue
+		case "--debug", "--confirm-debug":
+			_, duplicate := opts[a]
+			require((cmd == "run" || cmd == "send") && !duplicate, "invalid_debug")
+			opts[a] = "yes"
+			if a == "--debug" {
+				i++
+				require(i < len(args) && args[i] != "", "invalid_debug")
+				opts[a] = args[i]
+			}
 		case "--write":
 			opts[a] = "yes"
 		case "--request-id", "--effort", "--parent-task":
@@ -229,7 +243,7 @@ func main() {
 		} else {
 			prompt = pos[0]
 		}
-		t, fresh := reserveWithTimeout(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "", "", timeoutSeconds)
+		t, fresh := reserveDebug(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "", "", timeoutSeconds, opts["--debug"], opts["--confirm-debug"] != "")
 		t = handoff(t, fresh, prompt)
 		printJSON(obj{"relayfinch": "accepted", "task": t.ID, "state": t.State, "thread": t.Thread})
 		return

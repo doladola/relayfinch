@@ -149,6 +149,9 @@ func TestMCPDispatch(t *testing.T) {
 	if calls.Load() != 0 || len(strings.TrimSpace(f.run("status"))) > 2 {
 		t.Fatal("rejected dispatch persisted")
 	}
+	first.Debug = "full"
+	s.invoke("run", first, true)
+	first.ConfirmDebug = true
 	receipt := s.invoke("run", first, false)
 	id := str(receipt, "task_id")
 	if id == "" || receipt["accepted"] != true {
@@ -170,7 +173,7 @@ func TestMCPDispatch(t *testing.T) {
 	close(release)
 	task := f.wait(id)
 	detail := s.invoke("status", obj{"request_id": "r1"}, false)["tasks"].([]any)[0].(obj)
-	if detail["task_id"] != id || detail["delivery"] != "valid" || detail["untrusted_summary"] != summary || sub(detail, "usage")["totalTokens"] != float64(13) {
+	if detail["debug"] != "full" || detail["debug_failed"] != false || detail["task_id"] != id || detail["delivery"] != "valid" || detail["untrusted_summary"] != summary || sub(detail, "usage")["totalTokens"] != float64(13) {
 		t.Fatal(detail)
 	}
 	if task.State != "completed" || task.Delivery != "valid" || calls.Load() != 1 {
@@ -211,7 +214,7 @@ func TestMCPDispatch(t *testing.T) {
 	for _, next := range []string{"r3", "r4"} {
 		r := s.invoke("send", repair, false)
 		child := f.wait(str(r, "task_id"))
-		if child.Thread != task.Thread || child.Parent != repair.Parent || child.State != "completed" {
+		if child.DebugMode != "" || child.Thread != task.Thread || child.Parent != repair.Parent || child.State != "completed" {
 			t.Fatal(child.State, child.Reason)
 		}
 		repair = repairInput{Request: next, Parent: child.ID, Prompt: "repair"}
