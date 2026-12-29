@@ -133,4 +133,5 @@ relayfinch debug-clean TASK_ID
 
 - 先读摘要中的 `observations`。对照 `commands_before_first_write`、重复读命令次数 `repeated_reads`、输出字节数和首个、峰值、最近一次输入 Token 数，看时间是否主要花在反复读取上。首写只表明观察到文件变化，需独立核验有效成果。
 - 比较 `worker_reported` 中的自述、`supervisor_reason` 和 `observations.deadline_triggered`。自述可省略，不能作为超时或验收证明。缺失或 null 表示未知，计数仅覆盖已观察事件。断连、未写入终态快照、存储失败时可能缺少尾部记录。
+- basic/full 摘要会把 Codex 上报的 `thread/tokenUsage/updated.tokenUsage.modelContextWindow` 最近有效值记为 `observations.model_context_window`，full 的对应 `usage` 样本也包含 `modelContextWindow`。缺失、null 或非法值不会用目录声明补齐，收到有效正整数前 `model_context_window` 为 `null`；默认 `--debug off` 不建立调试记录，也不采集该项。该数值来自客户端模型目录声明，不代表服务端实测上限。
 - full 的导出另含最多 1024 条时间线事件，超出数量见 `dropped_events`。命令指纹只供任务内比对。不要把导出文件放入仓库或未经确认外发。清理不会删除既有任务、原交付（可能含自述）、运行时历史或自行保存的副本。
