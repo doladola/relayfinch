@@ -262,7 +262,7 @@ func TestTaskTimeoutWrapUpWindow(t *testing.T) {
 func TestDefaultTaskAndHookTimeouts(t *testing.T) {
 	oldCfg, oldTasks := cfg, tasks
 	t.Cleanup(func() { cfg, tasks = oldCfg, oldTasks })
-	configure("../../skill/relayfinch/resources")
+	configure("../../resources")
 	if cfg.Timeout != 1800 || cfg.Hook != 1920 {
 		t.Fatalf("defaults changed: task=%d hook=%d", cfg.Timeout, cfg.Hook)
 	}

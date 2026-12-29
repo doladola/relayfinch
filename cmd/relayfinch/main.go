@@ -44,19 +44,23 @@ func main() {
 		check(serveMCP(len(os.Args) == 3))
 		return
 	}
-	exe = must(os.Executable())
-	if resources == "" {
-		resources = filepath.Join(filepath.Dir(exe), "..", "resources")
+	args := os.Args[1:]
+	require(len(args) > 0, "command_required")
+	cmd := args[0]
+	if cmd == "install" || cmd == "upgrade" || cmd == "rollback" || cmd == "uninstall" {
+		fmt.Fprintln(os.Stderr, encode(obj{
+			"error":     "standalone_cli_skill_removed",
+			"migration": "Standalone CLI Skill installation is no longer supported. Run the extracted CLI directly, or install the RelayFinch plugin (docs/user/PLUGIN.md). No existing files were changed.",
+		}))
+		os.Exit(1)
 	}
+	exe = must(os.Executable())
+	prepareResources(exe)
 	if root == "" {
 		root = filepath.Join(must(os.UserHomeDir()), ".relayfinch")
 	}
 	workspace = physicalWorkspace(must(filepath.EvalSymlinks(must(os.Getwd()))))
 	cli = findCodex(workspace)
-	configure(resources)
-	args := os.Args[1:]
-	require(len(args) > 0, "command_required")
-	cmd := args[0]
 	switch cmd {
 	case "plugin-hooks":
 		require(len(args) == 2, "expected_plan_apply_restore")
@@ -78,10 +82,7 @@ func main() {
 		require(len(args) == 2, "expected_plan_apply_restore")
 		printJSON(hookConfig(configHome(), args[1]))
 		return
-	case "install", "upgrade", "rollback", "uninstall":
-		require(len(args) == 1, "invalid_arguments")
-		manage(cmd)
-		return
+
 	}
 	if cmd == "hook" {
 		if len(args) == 2 && args[1] == "--plugin" {

@@ -61,7 +61,7 @@ func setup(t *testing.T, url string) *fixture {
 	f := &fixture{d, filepath.Join(d, "project"), t}
 	mkdir(f.work)
 	t.Setenv("FIXTURE_ROOT", d)
-	t.Setenv("FIXTURE_RESOURCES", must(filepath.Abs("../../skill/relayfinch/resources")))
+	t.Setenv("FIXTURE_RESOURCES", must(filepath.Abs("../../resources")))
 	t.Setenv("FIXTURE_URL", url)
 	if url != "" {
 		t.Setenv(key, "synthetic-key")

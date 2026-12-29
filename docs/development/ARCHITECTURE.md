@@ -20,6 +20,12 @@ RelayFinch 为总控智能体管理委派任务的执行。人决定方向、重
 
 长期决策随 Git 维护，协作事实按需查询 GitHub，本机迭代事件仅提供补充线索。[独立恢复入口](RESUME.md)按当前目录和提交核对证据，不依赖插件或本机状态写权限。结果不授予权限，不接管旧任务，不重放未知操作。安装备份和运行账本仍由原组件管理。
 
+## 共享资源与独立 CLI 迁移（#47）
+
+模型、设置和任务模板的唯一来源是仓库根目录的 [resources](../../resources/)。`cmd/relayfinch/config.go` 只从可执行文件旁的 `../resources` 解析资源；`build_plugin.py` 将同一目录放入插件包，`build.ps1` 与 `scripts/package_release.py` 将同一目录放入独立 CLI 压缩包，保持 `bin` 与同级 `resources` 的相对位置。独立 CLI 不再分发 `SKILL.md` 或 `references`。普通 CLI 命令与委派 MCP 在读取状态或派发前校验必需资源；缺失或不完整、不可读或非普通文件、YAML 解析失败或内容不合法时，分别以 `missing_resources`、`invalid_resources`、`invalid_yaml` 或 `invalid_*` 等明确错误拒绝，不回退到 `skill/relayfinch/resources`。
+
+旧的独立 CLI 生命周期命令 `install`、`upgrade`、`rollback`、`uninstall` 在参数解析后立即以 `standalone_cli_skill_removed` 拒绝并给出迁移提示，不访问或写入旧目录、本地修改、备份、账本和其他文件。插件自带的 Skill、仓库开发 Skill、插件安装/升级/卸载、独立恢复脚本、CLI 任务/诊断/自动化与既有 Hook 行为均保留；`hook-config` 继续指向已有旧 Skill 的 `$CODEX_HOME/skills/relayfinch/bin`，插件通知继续使用 `plugin-hooks`。
+
 ## 一次委派如何执行
 
 1. **接收。** Codex 客户端直接启动 stdio MCP。mcp.go 注册查询，dispatch.go 将委派操作交给受约束的子进程。main.go 也提供独立 CLI。客户端无需连接常驻服务。
@@ -59,13 +65,13 @@ Shell `file_changes` 仅在批次比较完整有效时写入已知整数（包�
 | 版本变化需要重新核对 | `projectBuild` 包含 `pluginVersion`、程序和配置摘要。升级或路径变化后探测显示 `self_check=stale`，派发被拒绝，不自动续授。 |
 | 私有状态与工作区分离 | ~/.relayfinch 保存账本和运行数据。写入任务在工作区使用独立临时目录存放构建缓存。只读和恢复路径不应创建写入任务的临时目录。 |
 | 最小化 Worker 环境 | 阻止递归，限制工具路径和变量继承，避免模型凭证进入工具 Shell。只读限制写入，无法保证隔离任意敏感读取。 |
-| 并发与重试有上限 | 默认最多五个活动任务，同一线程不能并行。涉及插件的工作区写入检查冲突。默认最多两次返工。具体数值见[默认设置](../../skill/relayfinch/resources/settings.yaml)。 |
+| 并发与重试有上限 | 默认最多五个活动任务，同一线程不能并行。涉及插件的工作区写入检查冲突。默认最多两次返工。具体数值见[默认设置](../../resources/settings.yaml)。 |
 
 ## 修改时检查哪些文件
 
-- 模型、预算和任务模板涉及 config.go、usage.go、ledger.go 和 [resources](../../skill/relayfinch/resources/)。未知用量单列，缓存和推理子项不能重复相加。
+- 模型、预算和任务模板涉及 config.go、usage.go、ledger.go 和 [resources](../../resources/)。未知用量单列，缓存和推理子项不能重复相加。
 - [清单](../../plugin/plugin.json)是唯一版本来源。[version.go](../../version.go) 编译时嵌入清单，mcp.go 的 `pluginVersion` 同时用于 MCP 服务、探测、自检、授权指纹和 `transport.go` 的握手。修改时核对构建脚本、两个插件 Skill 及 Python 测试。
-- 通知和安装涉及 hook.go、hook_config.go、install.go。保留用户已有配置和可撤销的操作。通知可能延迟或重复，核对事件 ID 后再确认。
+- 通知和插件安装/恢复涉及 hook.go、hook_config.go、build_plugin.py、scripts/recover.py、scripts/windows_setup.py。保留用户已有配置和可撤销的操作，不自动迁移或清理旧独立 CLI Skill 或备份。通知可能延迟或重复，核对事件 ID 后再确认。
 
 ## Worker 调试记录（#63）
 

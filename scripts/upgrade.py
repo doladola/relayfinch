@@ -27,6 +27,7 @@ SYSTEM = "windows" if os.name == "nt" else "linux"
 def extract_baseline(base):
     src = base / "src"
     archive = base / "old.zip"
+    # The 0.2.2 baseline still reads its resources from skill/relayfinch/resources.
     subprocess.run(["git", "--no-replace-objects", "archive", "--format=zip",
                     "--output", archive, BASE, "--", "go.mod", "go.sum", "cmd",
                     "plugin", "skill", "build_plugin.py"], cwd=ROOT, check=True)

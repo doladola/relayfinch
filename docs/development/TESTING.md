@@ -89,6 +89,17 @@ go test -count=1 -run "^(TestWorkspaceWriteTrackerUnknownBatches|TestMCPExecutio
 ./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_dev.py -k Readiness -v
 ```
 
+#47 的共享资源与独立 CLI Skill 移除可离线验证：
+
+```powershell
+./scripts/worker-test.ps1 gofmt -l cmd/relayfinch/config.go cmd/relayfinch/main.go cmd/relayfinch/mcp.go cmd/relayfinch/selfcheck_mcp.go cmd/relayfinch/legacy_test.go cmd/relayfinch/resource_test.go cmd/relayfinch/integration_test.go cmd/relayfinch/timeout_test.go
+./scripts/worker-test.ps1 go test -v -count=1 -run '^(TestLegacyCLICommandsReportMigrationAndPreserveFiles|TestLegacyHookConfigStillWorks|TestResourcesRequireNewLayoutAndFailBeforeStateWrites)$' ./cmd/relayfinch
+./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_release.py -v
+./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_embedded.py -v
+```
+
+上述用例验证旧 `install`、`upgrade`、`rollback`、`uninstall` 输出迁移 JSON 且不改动旧 Skill、本地修改、备份、账本和无关文件；旧 `hook-config` 行为保留；资源只从 `bin` 旁的 `resources` 读取，缺失、只有旧布局、缺模板和损坏 YAML 时在写入状态或派发前明确拒绝。`test_plugin.py` 另验证插件卸载保留临时 Home 中的旧 Skill 和备份。完整回归、原生打包和 CI 由控制器复验。
+
 ```powershell
 $env:RELAYFINCH_LIVE_A12 = ''
 $env:RELAYFINCH_STRESS = ''

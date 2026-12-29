@@ -75,10 +75,10 @@ python -I scripts/ci.py test ../codex-ci.tgz --output dist/verified
 
 | 发行物 | 应包含 | 检查方式 |
 | --- | --- | --- |
-| 独立 CLI | 完整的 relayfinch 目录、许可和说明 | 解压到新目录，验证执行权限、资源相对路径、doctor 和 self-check |
+| 独立 CLI | `bin`、同级共享 `resources`、许可和说明 | 解压到新目录，验证执行权限、资源相对路径、`doctor` 和 `self-check`，确认不含 `SKILL.md`/`references`，并核对旧生命周期命令提示迁移且零写入 |
 | 插件 | 对应平台的 market 目录、根目录 build_plugin.py、使用说明与许可 | 保留 market/.agents 等隐藏文件。在目标主机按安装指南执行 prepare，验证默认包和可选委派包 |
 
-[打包脚本](../../scripts/package_release.py) 由测试入口在隔离环境调用。它从 Git HEAD 导出源码、插件、Skill、手册和许可，拒绝这些输入与提交不一致的情况。Windows 生成 ZIP，Linux 生成 tar.gz。每个平台的两个包共享相同的原生程序，分别包含 BUILD.json、README.md、LICENSE 和 THIRD_PARTY_NOTICES.txt。后者收集 Go 标准库及链接模块根目录的许可与声明，正式发布前仍需人工核对再分发要求。
+[打包脚本](../../scripts/package_release.py) 由测试入口在隔离环境调用。它从 Git HEAD 导出源码、插件、共享资源、手册和许可，拒绝这些输入与提交不一致的情况。Windows 生成 ZIP，Linux 生成 tar.gz。每个平台的两个包共享相同的原生程序，分别包含 BUILD.json、README.md、LICENSE 和 THIRD_PARTY_NOTICES.txt。后者收集 Go 标准库及链接模块根目录的许可与声明，正式发布前仍需人工核对再分发要求。
 
 仅在两个包都通过解压验收后保存归档和同目录的 SHA256SUMS。Linux 上运行 `sha256sum -c SHA256SUMS`，Windows 上用 `Get-FileHash -Algorithm SHA256` 核对单个文件。校验和不能代替签名。不要混合覆盖不同平台的校验文件。
 
@@ -87,5 +87,5 @@ python -I scripts/ci.py test ../codex-ci.tgz --output dist/verified
 ## 3. 在目标平台验收
 
 - 解压后验证文件列表和 SHA-256。Linux 检查可执行位。分别在两个目标平台运行，交叉编译成功不算运行验证。
-- 在临时 Home 中验证安装、两工具只读模式、七工具委派模式、拒绝审批、撤销、禁用和卸载。检查用户自有数据仍在。
+- 在临时 Home 中验证插件安装、两工具只读模式、七工具委派模式、拒绝审批、撤销、禁用和卸载，并验证独立 CLI 解压运行与旧生命周期命令零写入。检查用户自有数据、旧 Skill、备份和账本仍在。
 - 只有实际验证了兼容旧包和现有账本，才声明支持该升级或回退路径。列出处于试验状态的功能和未通过的环境。

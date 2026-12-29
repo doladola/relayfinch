@@ -62,7 +62,7 @@ def build(dest, system, home=None, dispatch=False):
     dest.mkdir(parents=True, exist_ok=False)
     package = dest / "plugins/relayfinch"
     shutil.copytree(MODULE / "plugin", package)
-    shutil.copytree(MODULE / "skill/relayfinch/resources", package / "resources")
+    shutil.copytree(MODULE / "resources", package / "resources")
     binary = "relayfinch.exe" if system == "windows" else "relayfinch"
     subprocess.run(["go", "build", "-trimpath", "-o", package / "bin" / binary,
                     "./cmd/relayfinch"], cwd=MODULE, check=True,

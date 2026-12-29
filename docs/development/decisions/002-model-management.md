@@ -4,7 +4,7 @@
 
 ## 背景
 
-今天新增模型、明天移除模型是日常操作。将模型选择放在安装器或每个插件中，会迫使用户反复安装或同步多份配置。当前虽有 [models.yaml](../../../skill/relayfinch/resources/models.yaml)，[config.go](../../../cmd/relayfinch/config.go) 校验只允许一个预设，固定供应商、端点、模型、凭证变量和推理档位。[transport.go](../../../cmd/relayfinch/transport.go) 生成的 Worker 配置也指定了 OpenCode Go 和 deepseek-v4.1-flash。仅编辑 YAML 不能获得多模型支持。
+今天新增模型、明天移除模型是日常操作。将模型选择放在安装器或每个插件中，会迫使用户反复安装或同步多份配置。当前虽有 [models.yaml](../../../resources/models.yaml)，[config.go](../../../cmd/relayfinch/config.go) 校验只允许一个预设，固定供应商、端点、模型、凭证变量和推理档位。[transport.go](../../../cmd/relayfinch/transport.go) 生成的 Worker 配置也指定了 OpenCode Go 和 deepseek-v4.1-flash。仅编辑 YAML 不能获得多模型支持。
 
 ## 决定
 

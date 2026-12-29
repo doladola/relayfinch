@@ -364,6 +364,18 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         old_skill = home / "skills/opencode-worker/SKILL.md"
         old_skill.parent.mkdir(parents=True, exist_ok=True)
         old_skill.write_text("preserve", encoding="utf8")
+        legacy_skill = home / "skills/relayfinch"
+        (legacy_skill / "references").mkdir(parents=True)
+        (legacy_skill / "resources/tasks").mkdir(parents=True)
+        (legacy_skill / "bin").mkdir()
+        (legacy_skill / "SKILL.md").write_text("legacy skill", encoding="utf8")
+        (legacy_skill / "references/workflows.md").write_text("legacy reference", encoding="utf8")
+        (legacy_skill / "resources/tasks/develop.yaml").write_text("legacy template", encoding="utf8")
+        (legacy_skill / "bin" / binary.name).write_bytes(b"legacy binary")
+        (legacy_skill / "local-change.txt").write_text("preserve local edit", encoding="utf8")
+        legacy_backup = home / "relayfinch-backups/previous"
+        legacy_backup.parent.mkdir(parents=True, exist_ok=True)
+        legacy_backup.write_text("legacy backup", encoding="utf8")
         # Exercise opt-in notification management only in the temporary Home.
         hooks = home / "hooks.json"
         hooks.write_text('{"hooks":{},"custom":"preserve"}', encoding="utf8")
@@ -441,6 +453,12 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         install("marketplace", "remove", "relayfinch-local")
         assert not cache.exists() and ledger.read_bytes() == saved
         assert old_skill.read_text(encoding="utf8") == "preserve"
+        assert (legacy_skill / "SKILL.md").read_text(encoding="utf8") == "legacy skill"
+        assert (legacy_skill / "references/workflows.md").read_text(encoding="utf8") == "legacy reference"
+        assert (legacy_skill / "resources/tasks/develop.yaml").read_text(encoding="utf8") == "legacy template"
+        assert (legacy_skill / "bin" / binary.name).read_bytes() == b"legacy binary"
+        assert (legacy_skill / "local-change.txt").read_text(encoding="utf8") == "preserve local edit"
+        assert legacy_backup.read_text(encoding="utf8") == "legacy backup"
         assert tomllib.loads(config.read_text(encoding="utf8"))["model_provider"] == "fixture"
         print("PASS: disable, reinstall, uninstall and existing data preservation")
 

@@ -289,7 +289,8 @@ func classifySelfCheckResult(code int, stdout, stderr *cappedOutput) (obj, error
 		var msg struct{ Error string }
 		if !stderr.overflow && decodeStrictSelfCheckJSON(stderr.buf.Bytes(), &msg) == nil {
 			switch msg.Error {
-			case "local_io_error", "missing_codex", "recursive_worker", "owner_mismatch", "invalid_cwd":
+			case "local_io_error", "missing_codex", "recursive_worker", "owner_mismatch", "invalid_cwd",
+				"missing_resources", "invalid_resources", "invalid_settings", "invalid_model", "invalid_task", "invalid_yaml":
 				report["error"] = msg.Error
 			}
 		}

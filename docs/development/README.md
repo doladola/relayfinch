@@ -43,7 +43,7 @@ GOMOD 应指向本仓库的 go.mod。若外部工作区干扰构建，在当前�
 
 ## 选择构建入口
 
-- Windows 执行 `./build.ps1` 构建两个平台的 CLI 套件。保持 bin、resources、references 与 SKILL.md 的相对位置。只复制可执行文件会缺少运行资源。
+- Windows 执行 `./build.ps1` 构建两个平台的 CLI 套件。独立 CLI 包保持 `bin` 与同级 `resources` 的相对位置，不包含 `SKILL.md` 或 `references`；只复制可执行文件会缺少运行资源。检测到旧输出目录中仍有 `SKILL.md` 或 `references` 时构建会明确拒绝，请改到新目录重建。
 - 插件由 `build_plugin.py` 生成。源码构建使用项目 `.venv` 解释器；预编译包的 `prepare` 可用宿主 Python 3.12 标准库直接运行，不依赖项目环境。测试时使用新的输出目录，避免复用已绑定个人路径的市场。
 - 只改一个模块时先运行关联用例，再按照[测试指南](TESTING.md)验证影响范围。使用新的独立副本检查提交中是否遗漏资源。
 

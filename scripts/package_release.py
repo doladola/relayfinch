@@ -58,7 +58,7 @@ def notices(src):
 
 
 def source_inputs(system):
-    inputs = ["go.mod", "go.sum", "version.go", "cmd", "plugin", "skill", "build_plugin.py",
+    inputs = ["go.mod", "go.sum", "version.go", "cmd", "plugin", "resources", "build_plugin.py",
               "LICENSE", "docs/user"]
     if system == "windows":
         inputs.extend(["scripts/RelayFinch.cmd", "scripts/windows_setup.py", "scripts/recover.py"])
@@ -98,7 +98,7 @@ def package(tmp, output, runtime=None):
     require(spec["command"] == "./bin/" + EXE and spec["args"] == ["mcp"]
             and not (server / ".mcp.json").exists(), "Expected portable query template")
     cli = tmp / "cli"
-    shutil.copytree(src / "skill/relayfinch", cli / "relayfinch")
+    shutil.copytree(src / "resources", cli / "relayfinch/resources")
     shutil.copytree(server / "bin", cli / "relayfinch/bin")
     verified = tmp / "verified"
     verified.mkdir()
@@ -107,10 +107,6 @@ def package(tmp, output, runtime=None):
         kind = folder.name
         shutil.copy2(src / "LICENSE", folder)
         shutil.copytree(src / "docs/user", folder / "docs/user")
-        manual = folder / "docs/user/CLI.md"
-        link = "[Skill](../../skill/relayfinch/SKILL.md)"
-        target = "[Skill](../../relayfinch/SKILL.md)" if folder == cli else "Skill"
-        manual.write_text(manual.read_text(encoding="utf8").replace(link, target), encoding="utf8")
         (folder / "THIRD_PARTY_NOTICES.txt").write_text(third_party, encoding="utf8")
         manifest = dict(info, kind=kind)
         if kind == "plugin" and market_digest is not None:
@@ -133,11 +129,17 @@ def package(tmp, output, runtime=None):
         sums.append(f"{checksum}  {archive.name}\n")
         print("Verified", archive.name, flush=True)
 
-    exe = tmp / "unpacked cli/relayfinch/bin" / EXE
+    cli_root = tmp / "unpacked cli/relayfinch"
+    exe = cli_root / "bin" / EXE
     plugin_root = tmp / "unpacked plugin"
     market = plugin_root / "market"
     binary = market / "plugins/relayfinch/bin" / EXE
     require(os.access(exe, os.X_OK) and os.access(binary, os.X_OK), "Missing executable permission")
+    require(not (cli_root / "SKILL.md").exists() and not (cli_root / "references").exists(),
+            "Standalone CLI Skill must not be packaged")
+    require(all((cli_root / "resources" / name).is_file()
+                for name in ("settings.yaml", "models.yaml", "tasks/explore.yaml", "tasks/develop.yaml")),
+            "Missing shared CLI resources")
     require((market / ".agents/plugins/marketplace.json").is_file(), "Missing marketplace")
     if SYSTEM == "windows":
         for name in ("RelayFinch.cmd", "windows_setup.py", "recover.py", "build_plugin.py"):
@@ -151,7 +153,15 @@ def package(tmp, output, runtime=None):
                 "Windows plugin README must instruct double-clicking RelayFinch.cmd")
     doctor = json.loads(subprocess.check_output([exe, "doctor"], cwd=tmp))
     require(doctor["proxy"] and doctor["version"] and not doctor["key_present"]
+            and Path(doctor["resources"]).resolve() == (cli_root / "resources").resolve()
             and set(doctor["issues"]) <= {"missing_thread_id", "missing_key"}, "Unexpected doctor result")
+    legacy_home = tmp / "legacy-home"
+    legacy_home.mkdir()
+    legacy_env = dict(os.environ, HOME=str(legacy_home), USERPROFILE=str(legacy_home),
+                      CODEX_HOME=str(legacy_home / ".codex"))
+    legacy = subprocess.run([exe, "install"], cwd=tmp, env=legacy_env, capture_output=True, text=True)
+    require(legacy.returncode != 0 and "standalone_cli_skill_removed" in legacy.stderr
+            and not (legacy_home / ".codex").exists(), "Legacy CLI install must reject without writes")
     result = json.loads(subprocess.check_output([exe, "self-check"], cwd=tmp))
     require(result["passed"] and result["version"] == version, "CLI offline checks failed")
     test = [*PY, "test_plugin.py", market, "--packaged"]
