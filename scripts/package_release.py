@@ -22,7 +22,7 @@ import recover
 
 SYSTEM = "windows" if os.name == "nt" else "linux"
 EXE = "relayfinch.exe" if os.name == "nt" else "relayfinch"
-PY = [sys.executable, "-I"]
+PY = [sys.executable, "-I", "-B"]
 
 
 def require(ok, message):

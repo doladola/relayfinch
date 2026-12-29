@@ -18,15 +18,18 @@
 
 先按[独立开发环境](ENVIRONMENT.md)核对目录与工具。
 
-在项目执行主机准备 Go 1.26、Python 3.12 和可直接执行的原生 Codex CLI。Windows 使用 PowerShell 7。Python 脚本只使用标准库。Go 依赖由根目录的 go.mod 和 go.sum 锁定。不要依赖其他仓库的 go.work、编译产物或用户授权。
+在项目执行主机准备 Go 1.26、uv、Python 3.12.12 和可直接执行的原生 Codex CLI。Windows 使用 PowerShell 7。Python 脚本只使用标准库；根目录 `.python-version` 是唯一的补丁版本锚点（固定 3.12.12），`pyproject.toml` 限定 Python 3.12 系列且不声明第三方依赖，`uv.lock` 同样限定 3.12 系列并锁定项目环境，`.venv/` 被忽略且不提交。Go 依赖由根目录的 go.mod 和 go.sum 锁定。不要依赖其他仓库的 go.work、编译产物或用户授权。
 
 Windows 上若已在用户目录单独准备开发工具，可先检查本机可信的 `$HOME/.relayfinch-dev/Enter.ps1`，再在 PowerShell 中运行 `. "$HOME/.relayfinch-dev/Enter.ps1"`。它只调整当前终端的工具路径和缓存设置。该脚本属于可选的本地配置，不随仓库分发。已有可用工具链可直接继续。
 
-在仓库根目录检查工具并下载公开依赖。Linux 使用 python3。
+在仓库根目录创建项目环境：新克隆没有项目解释器时先运行 `uv sync`。只有本机已有 Python 3.12.12 且 uv 缓存可用时，才用 `uv sync --offline --no-python-downloads` 离线同步；uv 无法访问默认缓存时，先把 `UV_CACHE_DIR` 设为可写临时目录。普通本地 `uv sync` 不要设置 `UV_NO_CONFIG`，否则 uv 可能忽略 `.python-version` 并选错解释器；`./scripts/worker-test.ps1 uv` 保留 `UV_NO_CONFIG=1` 等隔离设置，经该 wrapper 同步项目时必须显式把 `.python-version` 的值传给 `--python`。开发 wrapper 只使用项目解释器 `.venv/Scripts/python.exe`（Windows）或 `.venv/bin/python`（Linux），缺失时返回 127 并提示先运行 `uv sync`（仅在已缓存时离线），不扫描 PATH、WindowsApps、AppData 或 uv 管理的 Python。脱离仓库的 `build_plugin.py prepare` 和 `scripts/recover.py status` 可直接用宿主 Python 3.12 标准库运行，不依赖 `.venv`。
+
+然后检查工具与 Go 公开依赖：
 
 ```sh
 go version
-python --version
+uv --version
+.venv/bin/python --version
 codex --version
 go env GOMOD GOWORK GOPATH GOMODCACHE GOCACHE
 go mod download
@@ -34,12 +37,14 @@ go mod verify
 go vet ./...
 ```
 
+Windows 将 `.venv/bin/python` 换为 `.venv/Scripts/python.exe`，或使用 `./scripts/worker-test.ps1 python` 运行测试入口。`uv.lock` 随仓库提供且 `pyproject.toml` 无第三方依赖，环境只需 `uv sync` 一步创建。`.venv/` 被 Git 忽略；清理工作树前先检查该目录，确认不再需要后手动移除，清理脚本遇到忽略文件会停止，不会自动删除。
+
 GOMOD 应指向本仓库的 go.mod。若外部工作区干扰构建，在当前终端设置 `GOWORK=off`。要验证可复现性，使用新的可写模块缓存、编译缓存和临时用户目录。依赖准备完成后，可设置 `GOPROXY=off` 验证本地缓存足够。此选项仅控制 Go 模块下载。
 
 ## 选择构建入口
 
 - Windows 执行 `./build.ps1` 构建两个平台的 CLI 套件。保持 bin、resources、references 与 SKILL.md 的相对位置。只复制可执行文件会缺少运行资源。
-- 插件由 `build_plugin.py` 生成。测试时使用新的输出目录，避免复用已绑定个人路径的市场。
+- 插件由 `build_plugin.py` 生成。源码构建使用项目 `.venv` 解释器；预编译包的 `prepare` 可用宿主 Python 3.12 标准库直接运行，不依赖项目环境。测试时使用新的输出目录，避免复用已绑定个人路径的市场。
 - 只改一个模块时先运行关联用例，再按照[测试指南](TESTING.md)验证影响范围。使用新的独立副本检查提交中是否遗漏资源。
 
 ## 提交变更
@@ -50,13 +55,13 @@ GOMOD 应指向本仓库的 go.mod。若外部工作区干扰构建，在当前�
 
 ## 离线检索与初筛评估
 
-在仓库根目录运行 [章节检索脚本](../../scripts/doc_index.py)。只需要 Python 3.12 标准库，进程退出后不保留索引。脚本不调用模型，也没有网络请求。
+在仓库根目录运行 [章节检索脚本](../../scripts/doc_index.py)。它只需要 Python 3.12 标准库，进程退出后不保留索引，不调用模型，也没有网络请求。使用项目 `.venv` 解释器；Windows 将 `.venv/bin/python` 换为 `.venv/Scripts/python.exe`，或在这些命令前加 `./scripts/worker-test.ps1 python`（入口会自动附加 `-I -B`）。
 
 ```sh
-python -I scripts/doc_index.py --query "项目授权"
-python -I scripts/doc_index.py --blind
-python -I scripts/doc_index.py --evaluate
-python -I -m unittest discover -s scripts -p test_doc_index.py
+.venv/bin/python -I -B scripts/doc_index.py --query "项目授权"
+.venv/bin/python -I -B scripts/doc_index.py --blind
+.venv/bin/python -I -B scripts/doc_index.py --evaluate
+.venv/bin/python -I -B -m unittest discover -s scripts -p test_doc_index.py
 ```
 
 脚本扫描 docs 下一级目录中的 Markdown 文件，按井号标题分段，忽略围栏代码。中文按相邻双字匹配，英文按完整词匹配。每个命中词在一节中只计一次。control 将标题和正文都计 1 分，baseline 将标题命中提高到 4 分，同分按路径和行号字符串排序。候选最多 10 条，ref 可定位源文件和行号。corpus 标识换行归一化后的文档快照。
@@ -65,6 +70,6 @@ python -I -m unittest discover -s scripts -p test_doc_index.py
 
 先用 `--blind` 生成只有批次标识、问题和候选的本地 JSON。不要把脚本、语料库或含答案的 `--evaluate` 输出交给初筛方。语料或候选变化后必须重新生成批次。脚本不会发送请求。离线检索没有模型调用费用，真实 Luna 的准确率、时延、用量和费用未测。
 
-如已另行获准并取得 Luna 结果，可用 `python -I scripts/doc_index.py --evaluate --replay luna.json` 在本地比较。仅向初筛方提供每题的 query 和 candidates，避免泄露 expected。回放文件为 UTF-8 JSON，batch 复制自评测输出，绑定语料和有序候选。results 按原顺序每题一项，包含原 query、按优先级选择的 refs 数组（零到三项）和该题实测 tokens 非负整数。缺少用量时不要填零。保留模型版本、提示词和原始计量凭据用于核查，脚本只验证结构和候选归属。单元测试使用合成回放，不代表模型表现。
+如已另行获准并取得 Luna 结果，可用 `.venv/bin/python -I -B scripts/doc_index.py --evaluate --replay luna.json` 在本地比较。仅向初筛方提供每题的 query 和 candidates，避免泄露 expected。回放文件为 UTF-8 JSON，batch 复制自评测输出，绑定语料和有序候选。results 按原顺序每题一项，包含原 query、按优先级选择的 refs 数组（零到三项）和该题实测 tokens 非负整数。缺少用量时不要填零。保留模型版本、提示词和原始计量凭据用于核查，脚本只验证结构和候选归属。单元测试使用合成回放，不代表模型表现。
 
 回放顶层可提供 model（含版本）、elapsed_ms（整批额外初筛毫秒数）、cost_usd（整批实测美元费用）。报告在 measurement 中保留这些值，缺失项显示 null。回放本身的执行时间不能代表模型时延。没有真实计量时不估算收益。

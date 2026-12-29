@@ -20,8 +20,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: '0.9.18'
+          enable-cache: false
+      - name: Sync and verify project interpreter
+        shell: pwsh
+        run: ./scripts/ci-python.ps1 -ProjectPython .venv/bin/python
       - id: check
-        run: python3 -I scripts/version.py --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
+        run: .venv/bin/python -I -B scripts/version.py --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
 
   scope:
     needs: version
@@ -37,7 +44,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-22.04]
+        include:
+          - os: windows-2025
+            python: ./.venv/Scripts/python.exe
+          - os: ubuntu-22.04
+            python: ./.venv/bin/python
     env:
       GOWORK: 'off'
       GOTOOLCHAIN: local
@@ -51,18 +62,22 @@ jobs:
         with:
           go-version: '1.26.9'
           cache: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
-          python-version: '3.12'
+          version: '0.9.18'
+          enable-cache: false
+      - name: Sync and verify project interpreter
+        shell: pwsh
+        run: ./scripts/ci-python.ps1 -ProjectPython '${{ matrix.python }}'
       - name: Test independent development environment
-        run: python -I -m unittest discover -s scripts
+        run: ${{ matrix.python }} -I -B -m unittest discover -s scripts
       - name: Test issue workflow with local Git repositories
         shell: pwsh
         run: ./scripts/test-issue.ps1
       - name: Prepare public dependencies
-        run: python -I scripts/ci.py prepare "${{ runner.temp }}/codex.tgz"
+        run: ${{ matrix.python }} -I -B scripts/ci.py prepare "${{ runner.temp }}/codex.tgz"
       - name: Run offline regression, upgrade and rollback on extracted packages
-        run: python -I scripts/ci.py test "${{ runner.temp }}/codex.tgz" --output dist/verified
+        run: ${{ matrix.python }} -I -B scripts/ci.py test "${{ runner.temp }}/codex.tgz" --output dist/verified
       - name: Check module manifests
         run: git diff --exit-code -- go.mod go.sum
       - name: Retain verified candidates

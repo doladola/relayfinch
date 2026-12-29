@@ -1,14 +1,28 @@
 """Exercise the bootstrap in disposable clones without an installed plugin."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
 import dev
+
+
+def host_python():
+    candidate = Path(getattr(sys, "_base_executable", sys.executable))
+    return candidate if candidate.is_file() else Path(sys.executable)
+
+
+def scratch_dir(prefix):
+    path = Path(tempfile.gettempdir()) / f"{prefix}{os.getpid()}-{os.urandom(4).hex()}"
+    path.mkdir()
+    return path
 
 
 class BootstrapTests(unittest.TestCase):
@@ -347,6 +361,137 @@ class ReadinessTests(unittest.TestCase):
             report = dev.worker_readiness(self.root)
         self.assertEqual(report["tools"], {"go": "ready", "gofmt": "ready", "python": "ready", "uv": "missing"})
         self.assertEqual(report["offline"], {"go_modules": "ready", "uv_cache": "fallback", "uv_python": "missing"})
+
+    def test_project_python_readiness_ignores_host_fallbacks(self):
+        base = scratch_dir("dev-venv-").resolve()
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        repo = base / "repo"
+        repo.mkdir()
+        path_bin = base / "path-bin"
+        path_bin.mkdir()
+        decoy = path_bin / ("python.exe" if os.name == "nt" else "python")
+        decoy.write_bytes(b"decoy")
+        if os.name != "nt":
+            decoy.chmod(0o755)
+        appdata = base / "appdata"
+        uv_python = appdata / "uv/python/cpython-3.12.12-windows-x86_64-none"
+        uv_python.mkdir(parents=True)
+        home = base / "home"
+        home.mkdir()
+        env = {
+            "PATH": str(path_bin),
+            "APPDATA": str(appdata),
+            "USERPROFILE": str(home),
+            "HOME": str(home),
+            "UV_PYTHON_INSTALL_DIR": str(uv_python),
+            "UV_CACHE_DIR": str(base / "cache"),
+        }
+        with patch.dict("os.environ", env, clear=False):
+            self.assertIsNone(dev._worker_tool("python", repo))
+            self.assertEqual(dev.worker_readiness(repo)["tools"]["python"], "missing")
+            project = repo / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
+            project.parent.mkdir(parents=True)
+            project.write_bytes(b"project-python")
+            if os.name != "nt":
+                project.chmod(0o755)
+            self.assertEqual(dev._worker_tool("python", repo), project)
+            self.assertEqual(dev.worker_readiness(repo)["tools"]["python"], "ready")
+
+
+class StandaloneRuntimeTests(unittest.TestCase):
+    def test_build_plugin_prepare_runs_with_host_python(self):
+        base = scratch_dir("dev-host-").resolve()
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        work = base / "work"
+        work.mkdir()
+        script = base / "standalone" / "build_plugin.py"
+        script.parent.mkdir()
+        shutil.copy2(Path(__file__).resolve().parents[1] / "build_plugin.py", script)
+        source = base / "source"
+        package = source / "plugins/relayfinch"
+        binary = "relayfinch.exe" if os.name == "nt" else "relayfinch"
+        (package / "bin").mkdir(parents=True)
+        (package / "bin" / binary).write_bytes(b"synthetic-binary")
+        (package / "plugin.json").write_text(json.dumps({
+            "name": "relayfinch",
+            "version": "0.9.0",
+            "description": "synthetic",
+            "extensions": {"com.openai": {}},
+        }), encoding="utf8")
+        (package / "mcp.json").write_text(json.dumps({
+            "mcpServers": {"relayfinch": {"command": "./bin/" + binary, "args": ["mcp"]}},
+        }), encoding="utf8")
+        home = base / "codex-home"
+        home.mkdir()
+        destination = base / "prepared"
+        env = {key: os.environ[key] for key in (
+            "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMDATA", "LANG",
+            "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432",
+        ) if key in os.environ}
+        if os.name == "nt":
+            env.setdefault("PROCESSOR_ARCHITECTURE", "AMD64")
+        env.update(HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(home))
+        result = subprocess.run(
+            [str(host_python()), "-I", "-S", "-B", str(script), "prepare", str(destination),
+             "--source", str(source), "--cache-home", str(home)],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf8",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        prepared = destination / "plugins/relayfinch"
+        self.assertFalse((prepared / "plugin.json").exists())
+        self.assertFalse((prepared / "mcp.json").exists())
+        server = json.loads((prepared / ".mcp.json").read_text(encoding="utf8"))["mcpServers"]["relayfinch"]
+        expected = home.resolve() / "plugins/cache/relayfinch-local/relayfinch/0.9.0/bin" / binary
+        self.assertEqual(Path(server["command"]), expected)
+        self.assertEqual(server["args"], ["mcp"])
+        metadata = json.loads((prepared / ".codex-plugin/plugin.json").read_text(encoding="utf8"))
+        self.assertEqual(metadata["name"], "relayfinch")
+        self.assertEqual(metadata["version"], "0.9.0")
+        self.assertTrue((prepared / "bin" / binary).is_file())
+
+class ProjectEnvironmentTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(__file__).resolve().parents[1]
+
+    def test_declarations_keep_one_patch_anchor_and_312_series(self):
+        declared = (self.root / ".python-version").read_text(encoding="utf-8").strip()
+        self.assertRegex(declared, r"^3\.12\.\d+$")
+        pyproject_text = (self.root / "pyproject.toml").read_text(encoding="utf-8")
+        pyproject = tomllib.loads(pyproject_text)
+        self.assertEqual(pyproject["project"]["requires-python"], ">=3.12,<3.13")
+        self.assertEqual(pyproject["project"]["dependencies"], [])
+        lock = (self.root / "uv.lock").read_text(encoding="utf-8")
+        self.assertIn('requires-python = "==3.12.*"', lock)
+        self.assertNotIn(declared, pyproject_text)
+        self.assertNotIn(declared, lock)
+        self.assertIn(".venv/", (self.root / ".gitignore").read_text(encoding="utf-8").splitlines())
+
+    def test_offline_workflow_pins_uv_and_uses_shared_environment_script(self):
+        workflow = (self.root / ".github/workflows/offline.yml").read_text(encoding="utf-8")
+        pin = "astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6"
+        self.assertEqual(workflow.count(pin), 2)
+        self.assertNotIn("astral-sh/setup-uv@v6", workflow)
+        self.assertNotIn("actions/setup-python", workflow)
+        self.assertNotIn("UV_NO_CONFIG", workflow)
+        self.assertEqual(workflow.count("version: '0.9.18'"), 2)
+        self.assertEqual(workflow.count("./scripts/ci-python.ps1"), 2)
+
+    def test_ci_environment_script_verifies_declared_project_interpreter(self):
+        script = (self.root / "scripts/ci-python.ps1").read_text(encoding="utf-8")
+        for required in (
+            ".python-version",
+            "uv sync --frozen --python $declared",
+            "sys.version_info[:3]",
+            "sys.executable",
+            "sys.prefix",
+        ):
+            self.assertIn(required, script)
+        self.assertEqual(script.count("-I -B"), 1)
+
+    def test_worker_wrapper_preserves_uv_isolation(self):
+        worker = (self.root / "scripts/worker-test.ps1").read_text(encoding="utf-8")
+        for setting in ("UV_NO_CONFIG", "UV_OFFLINE", "UV_PYTHON_DOWNLOADS"):
+            self.assertIn(f"$psi.Environment['{setting}']", worker)
 
 if __name__ == "__main__":
     unittest.main()

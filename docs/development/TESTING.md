@@ -1,6 +1,6 @@
 # 运行测试
 
-先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、Python 3.12 和原生 Codex CLI。
+先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、uv 和原生 Codex CLI；新克隆没有项目解释器时先运行 `uv sync` 创建项目 `.venv`，仅在本机已有 Python 3.12.12 且 uv 缓存可用时使用离线命令 `uv sync --offline --no-python-downloads`（普通本地同步不要设置 `UV_NO_CONFIG`；通过 `worker-test.ps1 uv` 同步时需显式传入 `.python-version` 的值）。文档中的项目解释器路径为 Linux 的 `.venv/bin/python`；Windows 使用 `.venv/Scripts/python.exe`，或通过 `./scripts/worker-test.ps1 python`（入口自动附加 `-I -B`）。
 
 ## Windows Worker 离线测试
 
@@ -13,9 +13,9 @@
 ./scripts/worker-test.ps1 uv run --offline python -V
 ```
 
-入口支持 `go`、`gofmt`、`python` 和 `uv`，优先查找 PATH 中的原生程序，跳过相对路径、仓库内程序和 Windows 商店占位入口。找不到时检查 `%USERPROFILE%\.relayfinch-dev\go\bin`、`%APPDATA%\uv\python\cpython-3.12.*-windows-x86_64-none`、`%USERPROFILE%\.local\bin\uv.exe` 与 `%USERPROFILE%\.cargo\bin\uv.exe`。Go 优先复用已有模块缓存，可回退到 `%USERPROFILE%\.relayfinch-dev\modules`；子进程使用临时 APPDATA，禁用模块下载与自动切换工具链。uv 固定 `UV_OFFLINE=1` 与 `UV_PYTHON_DOWNLOADS=never`：只保留调用者已有的安全绝对 `UV_CACHE_DIR`、`UV_PYTHON_INSTALL_DIR`，否则在目录存在时回退到 `%USERPROFILE%\.relayfinch-dev\uv-cache` 与 `%APPDATA%\uv\python`，相对路径和仓库内缓存会被忽略或移除。保留 Worker 的临时目录和编译缓存，Python 自动加 `-I -B`。脚本只使用本机已有工具，不扩展系统 PATH、不加载用户配置、不改变系统设置。
+入口支持 `go`、`gofmt`、`python` 和 `uv`。`python` 只运行项目解释器 `.venv/Scripts/python.exe`（Linux 为 `.venv/bin/python`），并固定附加 `-I -B`；缺失时返回 127 并提示先运行 `uv sync`（仅在本机已有 3.12.12 且缓存可用时离线），不会扫描 PATH、Microsoft Store 别名、`%APPDATA%\uv\python` 或其他 uv Python。`--help` 打印用法和该环境提示。`go`、`gofmt`、`uv` 保持原有查找、边界和离线设置：优先 PATH 中的原生程序，跳过相对路径、仓库内程序和 Windows 商店占位；回退查找仍包括 `%USERPROFILE%\.relayfinch-dev\go\bin`、`%USERPROFILE%\.local\bin\uv.exe` 与 `%USERPROFILE%\.cargo\bin\uv.exe`。Go 优先复用已有模块缓存，可回退到 `%USERPROFILE%\.relayfinch-dev\modules`；子进程使用临时 APPDATA，禁用模块下载与自动切换工具链。uv 固定 `UV_NO_CONFIG=1`、`UV_OFFLINE=1`、`UV_PYTHON_DOWNLOADS=never`，只保留调用者已有的安全绝对 `UV_CACHE_DIR`、`UV_PYTHON_INSTALL_DIR`，否则在目录存在时回退到 `%USERPROFILE%\.relayfinch-dev\uv-cache` 与 `%APPDATA%\uv\python`，相对路径和仓库内缓存会被忽略或移除。通过该 wrapper 同步项目环境时必须显式传入 `.python-version` 的值，例如 `./scripts/worker-test.ps1 uv sync --python ((Get-Content -Raw .python-version).Trim())`（仅缓存已就绪时）；普通本地初始化仍直接运行 `uv sync`。保留 Worker 的临时目录和编译缓存。脚本不扩展系统 PATH、不加载用户配置、不改变系统设置。
 
-检查每条命令的 `$LASTEXITCODE`。入口用法错误返回 2，缺工具或启动失败返回 127 并输出 `worker-test:` 诊断，启动后透传工具退出码。确认 gofmt 没有列出文件、测试确实匹配并执行。合成测试需要 PowerShell 7 和 .NET Framework 的 csc，跳过需单独报告。`test_worker_tools.py` 用合成可执行文件核对 PATH/回退发现、参数保真、环境隔离、仓库与相对路径拒绝、uv 离线环境/缓存回退和 2/127/透传退出码；`python -m unittest discover -s scripts -p test_dev.py -k Readiness -v` 核对就绪诊断的目录、身份、许可/程序变化、自检、凭证、暂停、项目配置冲突与并发、未知字段、工具和离线缓存分类。
+检查每条命令的 `$LASTEXITCODE`。入口用法错误返回 2，缺工具或启动失败返回 127 并输出 `worker-test:` 诊断，启动后透传工具退出码。确认 gofmt 没有列出文件、测试确实匹配并执行。合成测试需要 PowerShell 7 和 .NET Framework 的 csc，跳过需单独报告。`test_worker_tools.py` 用合成可执行文件核对项目 Python 固定入口、无宿主回退、同解释器参数与环境、Go/uv 离线发现和缓存回退、仓库与相对路径拒绝以及 2/127/透传退出码；`test_dev.py -k Readiness` 核对项目 Python 就绪和目录、身份、许可/程序变化、自检、凭证、暂停、项目配置冲突与并发、未知字段、工具和离线缓存分类；`test_dev.py -k ProjectEnvironment` 核对 `.python-version` 单补丁锚点、Python 系列约束、CI 固定 SHA 与共用 `ci-python.ps1` 校验，以及 wrapper 保留 `UV_NO_CONFIG=1` 等隔离设置。`test_dev.py -k Standalone` 与 `test_recover.py -k Standalone` 在隔离环境中用宿主 Python 3.12 标准库验证 `build_plugin.py prepare` 和 `recover.py status`，不依赖项目 `.venv`。
 
 ## Windows 插件包安装回归
 
@@ -25,20 +25,22 @@ Windows 作业用独立短路径 Home 和精简 PATH，从解压后入口执行�
 
 ## 跨会话恢复
 
-运行 `python -I -m unittest discover -s scripts` 与 `pwsh -NoProfile -File scripts/test-issue.ps1`。使用临时仓库、模拟 GitHub 和合成安装状态。手工验收时在新的 GUI 工作树执行[恢复查询](RESUME.md)，核对分离 HEAD、已有任务、远端 SHA、版本差异及无插件和状态不可写时的降级。确认未创建文件、未执行重试或授权。
+运行 `./scripts/worker-test.ps1 python -m unittest discover -s scripts`（Windows）或 `.venv/bin/python -I -B -m unittest discover -s scripts`（Linux），以及 `pwsh -NoProfile -File scripts/test-issue.ps1`。测试使用临时仓库、模拟 GitHub 和合成安装状态；`issue-pr.ps1` 也只使用项目 `.venv` 解释器。手工验收时在新的 GUI 工作树执行[恢复查询](RESUME.md)，核对分离 HEAD、已有任务、远端 SHA、版本差异及无插件和状态不可写时的降级。确认未创建文件、未执行重试或授权。
 
 手机单次委派的合成验证和真实客户端边界见[手机确认实验](MOBILE.md)。
 
 ## 自动化离线回归
 
-[GitHub Actions 工作流](../../.github/workflows/offline.yml) 在推送到 `main`、提交拉取请求或手动触发时运行。Windows Server 2025 和 Ubuntu 22.04 分别运行原生 amd64 测试，一端失败不会取消另一端。工作流只有仓库内容读取权限，不需要模型密钥。每个作业限时 25 分钟。
+[GitHub Actions 工作流](../../.github/workflows/offline.yml) 在推送到 `main`、提交拉取请求或手动触发时运行。Windows Server 2025 和 Ubuntu 22.04 分别运行原生 amd64 测试，一端失败不会取消另一端。工作流只有仓库内容读取权限，不需要模型密钥。每个原生作业限时 25 分钟。版本作业与双平台原生测试作业都在 checkout 后将 `astral-sh/setup-uv` 固定到提交 `d0cc045d04ccac9d8b7881df0226f9e82c39688e`（v6）并使用 uv 0.9.18，不使用 `setup-python`。两个作业都调用[共用脚本](../../scripts/ci-python.ps1)读取根目录 `.python-version`，以 `uv sync --frozen --python <版本>` 创建环境，再打印并强制检查 `sys.version_info[:3]`、项目解释器路径与 `sys.prefix`，任一偏离即失败；随后以项目解释器运行 `unittest discover -s scripts`、`ci.py` 等全部 Python 入口。
 
-在仓库根目录使用 [CI 入口](../../scripts/ci.py) 复现。准备 Go 1.26、Python 3.12 和可写的用户目录，Windows 还需 PowerShell 7。使用全新的压缩包路径。Linux 将下列命令的 `python` 换为 `python3`。
+在仓库根目录使用 [CI 入口](../../scripts/ci.py) 复现。先创建项目环境（新克隆先 `uv sync`；仅在本机已有 Python 3.12.12 且缓存可用时用 `uv sync --offline --no-python-downloads`），准备 Go 1.26 和可写的用户目录，Windows 还需 PowerShell 7。使用全新的压缩包路径。
 
 ```sh
-python -I scripts/ci.py prepare ../codex-ci.tgz
-python -I scripts/ci.py test ../codex-ci.tgz
+.venv/bin/python -I -B scripts/ci.py prepare ../codex-ci.tgz
+.venv/bin/python -I -B scripts/ci.py test ../codex-ci.tgz
 ```
+
+Windows 将 `.venv/bin/python` 换为 `.venv/Scripts/python.exe`。`scripts/ci.py` 与 `scripts/package_release.py` 使用当前解释器并通过 `sys.executable` 加 `-I -B` 启动子脚本，开发与打包阶段因此沿用项目 `.venv`。发布包中的 Windows `RelayFinch.cmd` 使用包内 CPython 3.14.11 嵌入运行时，Linux 包直接使用 Go 程序；这些发布运行时与开发 `.venv` 分开验证。脱离仓库的 `build_plugin.py prepare` 和 `scripts/recover.py status` 仍可直接用宿主 Python 3.12 标准库运行。
 
 - `prepare` 需要访问公开依赖源。它下载 Go 模块和当前平台的官方 Codex CLI 包，核对固定的 SHA-512，不安装全局程序。压缩包只供本机复测，勿提交。更新版本时同步核对两个平台的校验值。
 - `test` 可复用压缩包和同一 Go 模块缓存。它在独立环境核对校验值，运行格式检查、模块校验、静态检查和默认 Go 测试。随后从当前提交生成[候选包](RELEASE.md)，解压后验证 CLI 和插件。默认清理产物，使用 `--output` 指定新的保留目录。真实服务用例显式跳过，压力开关和模型密钥不传入测试进程。
@@ -46,7 +48,7 @@ python -I scripts/ci.py test ../codex-ci.tgz
 
 ## 跨版本升级与回滚
 
-从包含完整历史的仓库运行 `python -I -B scripts/upgrade.py`。需要已缓存的 Go 模块和原生 Codex。脚本从 Git 提交 `5ef26bf0b20ade5653a55d1a09b2eb4a17cfc577` 提取 0.2.2 本地候选源码，用其构建脚本生成旧包。独立运行时构建当前工作区，CI 则传入已解压的候选市场。缺少基线或候选版本未递增都会失败。
+从包含完整历史的仓库运行 `.venv/bin/python -I -B scripts/upgrade.py`（Windows 用 `.venv/Scripts/python.exe`）。需要已缓存的 Go 模块和原生 Codex。脚本从 Git 提交 `5ef26bf0b20ade5653a55d1a09b2eb4a17cfc577` 提取 0.2.2 本地候选源码，用其构建脚本生成旧包。独立运行时构建当前工作区，CI 则传入已解压的候选市场。缺少基线或候选版本未递增都会失败。
 
 在一次性 Home 中确认旧版，分别用活动任务和未知账本版本拒绝安装与回滚。真实移除旧市场后中断切换，用归档恢复脚本回滚。再次升级后从缓存的 MCP 配置启动新进程，按新线程核对作用域、授权和自检。两个合成任务各要求两次回环请求、一次命令执行、有效交付及预期文件边界。损坏候选缓存后确认必须失败，回滚核对配置、完整包指纹、合成账本和旧版探测。测试不确认候选为稳定版，以保留回滚目标。
 
@@ -92,9 +94,9 @@ $env:RELAYFINCH_LIVE_A12 = ''
 $env:RELAYFINCH_STRESS = ''
 go vet ./cmd/relayfinch
 go test -count=1 -timeout 7m ./cmd/relayfinch
-python -I build_plugin.py windows dist/preview-023
-python -I test_plugin.py dist/preview-023
-python -I test_plugin.py dist/preview-023 --approval --check-consent
+./.venv/Scripts/python.exe -I -B build_plugin.py windows dist/preview-023
+./.venv/Scripts/python.exe -I -B test_plugin.py dist/preview-023
+./.venv/Scripts/python.exe -I -B test_plugin.py dist/preview-023 --approval --check-consent
 ```
 
 ### Linux 原生测试
@@ -105,10 +107,10 @@ python -I test_plugin.py dist/preview-023 --approval --check-consent
 unset RELAYFINCH_LIVE_A12 RELAYFINCH_STRESS
 go vet ./...
 go test -count=1 -timeout 7m ./...
-python3 -I build_plugin.py linux dist/linux-preview
-python3 -I test_plugin.py dist/linux-preview --linux-stdio
-python3 -I test_plugin.py dist/linux-preview
-python3 -I test_plugin.py dist/linux-preview --approval --check-consent
+.venv/bin/python -I -B build_plugin.py linux dist/linux-preview
+.venv/bin/python -I -B test_plugin.py dist/linux-preview --linux-stdio
+.venv/bin/python -I -B test_plugin.py dist/linux-preview
+.venv/bin/python -I -B test_plugin.py dist/linux-preview --approval --check-consent
 ```
 
 如遇授权自检失败，先在独立短路径中复测。详见[验证范围与排查步骤](VALIDATION.md)。

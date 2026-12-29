@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $usageExit = 2
 $missingExit = 127
 $repoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$projectPythonRelative = if ($IsWindows) { '.venv/Scripts/python.exe' } else { '.venv/bin/python' }
 
 function Test-UnderRoot([string]$Root, [string]$Path) {
     try {
@@ -108,28 +109,19 @@ function Find-GoTool([string]$Name) {
     return $null
 }
 
-function Find-Python {
-    $found = Find-OnPath 'python'
-    if ($found) { return $found }
+function Find-ProjectPython {
     try {
-        if (!$env:APPDATA -or ![IO.Path]::IsPathFullyQualified($env:APPDATA)) { return $null }
-        $uvRoot = [IO.Path]::Combine([string[]]@($env:APPDATA, 'uv', 'python'))
-        if (![IO.Directory]::Exists($uvRoot) -or (Test-UnderRoot $repoRoot $uvRoot)) { return $null }
-        $dirs = @([IO.Directory]::GetDirectories($uvRoot, 'cpython-3.12.*-windows-x86_64-none'))
-        $entries = foreach ($dir in $dirs) {
-            $version = [version]'0.0'
-            $parsed = (([IO.Path]::GetFileName($dir)) -split '-')[1]
-            [void][version]::TryParse($parsed, [ref]$version)
-            [pscustomobject]@{ Directory = $dir; Version = $version }
+        $candidate = [IO.Path]::GetFullPath([IO.Path]::Combine($repoRoot, $projectPythonRelative))
+        $file = [IO.FileInfo]::new($candidate)
+        if (!$file.Exists -or $file.Length -le 0) { return $null }
+        if ($IsWindows -and
+            ![string]::Equals([IO.Path]::GetExtension($candidate), '.exe', [StringComparison]::OrdinalIgnoreCase)) {
+            return $null
         }
-        foreach ($entry in @($entries | Sort-Object Version -Descending)) {
-            $found = Resolve-UsableFile ([IO.Path]::Combine($entry.Directory, 'python.exe'))
-            if ($found) { return $found }
-        }
+        return $candidate
     } catch {
         return $null
     }
-    return $null
 }
 
 function Find-Uv {
@@ -194,11 +186,19 @@ function Get-GoModuleCache {
 }
 
 $allArgs = @($args)
+$usage = @(
+    'usage: ./scripts/worker-test.ps1 <go|gofmt|python|uv> [arguments...]',
+    "  python uses only the project interpreter ($projectPythonRelative); create it with 'uv sync' (use 'uv sync --offline --no-python-downloads' only when Python 3.12.12 and the uv cache are already available)"
+) -join [Environment]::NewLine
 if ($allArgs.Count -eq 0) {
-    [Console]::Error.WriteLine('usage: ./scripts/worker-test.ps1 <go|gofmt|python|uv> [arguments...]')
+    [Console]::Error.WriteLine($usage)
     exit $usageExit
 }
 $toolName = ([string]$allArgs[0]).ToLowerInvariant()
+if ($toolName -in @('help', '-h', '--help')) {
+    [Console]::Out.WriteLine($usage)
+    exit 0
+}
 $toolArgs = [string[]]@($allArgs | Select-Object -Skip 1)
 $prefixArgs = @()
 $executable = $null
@@ -207,18 +207,23 @@ switch ($toolName) {
     'go' { $executable = Find-GoTool 'go' }
     'gofmt' { $executable = Find-GoTool 'gofmt' }
     'python' {
-        $executable = Find-Python
+        $executable = Find-ProjectPython
         $prefixArgs = @('-I', '-B')
     }
     'uv' { $executable = Find-Uv }
     default {
         [Console]::Error.WriteLine("worker-test: unsupported tool: $toolName")
+        [Console]::Error.WriteLine($usage)
         exit $usageExit
     }
 }
 
 if (!$executable) {
-    [Console]::Error.WriteLine("worker-test: missing usable $toolName executable")
+    if ($toolName -eq 'python') {
+        [Console]::Error.WriteLine("worker-test: missing project Python at $projectPythonRelative; run 'uv sync' from the repository root (use 'uv sync --offline --no-python-downloads' only when Python 3.12.12 and the uv cache are already available; set UV_CACHE_DIR to a writable directory if needed)")
+    } else {
+        [Console]::Error.WriteLine("worker-test: missing usable $toolName executable")
+    }
     exit $missingExit
 }
 
