@@ -13,14 +13,16 @@ import (
 )
 
 type dispatchInput struct {
-	Request  string `json:"request_id"`
-	Template string `json:"template"`
-	Prompt   string `json:"prompt"`
+	Request        string `json:"request_id"`
+	Template       string `json:"template"`
+	Prompt         string `json:"prompt"`
+	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
 }
 type repairInput struct {
-	Request string `json:"request_id"`
-	Parent  string `json:"parent_task"`
-	Prompt  string `json:"prompt"`
+	Request        string `json:"request_id"`
+	Parent         string `json:"parent_task"`
+	Prompt         string `json:"prompt"`
+	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
 }
 type reviewInput struct {
 	Task   string `json:"task_id"`
@@ -105,8 +107,8 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 }
 
 func (c *connection) addDispatch(s *mcp.Server) {
-	addOperation[dispatchInput](s, c, "run", "Send an authorized explore or develop task to OpenCode Go. Uses external model quota.", true)
-	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. Uses external model quota.", true)
+	addOperation[dispatchInput](s, c, "run", "Send an authorized explore or develop task to OpenCode Go. Optional timeout_seconds is 1800 or 3600 for develop tasks only. Uses external model quota.", true)
+	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. Optional timeout_seconds (1800 or 3600, develop only) is per attempt and not inherited. Uses external model quota.", true)
 	addOperation[reviewInput](s, c, "review", "Record pass, fail or takeover and acknowledge the matching event atomically.", false)
 	addOperation[stopInput](s, c, "interrupt", "Request interruption of one running task in this conversation.", false)
 	c.addSelfCheck(s)
@@ -127,18 +129,19 @@ func pluginOperation(cmd string) {
 		return
 	}
 	var req, prompt, name, thread, parent string
+	var timeoutSeconds *int
 	switch cmd {
 	case "plugin-run":
 		var in dispatchInput
 		check(json.NewDecoder(os.Stdin).Decode(&in))
 		require(in.Template == "explore" || in.Template == "develop", "unknown_template")
-		name, req, prompt = in.Template, in.Request, in.Prompt
+		name, req, prompt, timeoutSeconds = in.Template, in.Request, in.Prompt, in.TimeoutSeconds
 	case "plugin-send":
 		var in repairInput
 		check(json.NewDecoder(os.Stdin).Decode(&in))
 		t := get(in.Parent)
 		require(t.Project != "" && t.Thread != "" && t.Finished != 0 && (t.Template == "explore" || t.Template == "develop"), "invalid_parent")
-		thread, parent, req, prompt = t.Thread, t.ID, in.Request, in.Prompt
+		thread, parent, req, prompt, timeoutSeconds = t.Thread, t.ID, in.Request, in.Prompt, in.TimeoutSeconds
 	default:
 		panic("unknown_operation")
 	}
@@ -148,7 +151,7 @@ func pluginOperation(cmd string) {
 	}
 	g := verifyProject(db, "")
 	cli = g.CLI
-	t, fresh := reserveTask(req, thread, parent, name, prompt, "", false, g.Revision)
+	t, fresh := reserveWithTimeout(req, thread, parent, name, prompt, "", false, g.Revision, timeoutSeconds)
 	t = handoff(t, fresh, prompt)
 	printJSON(obj{"relayfinch": "accepted", "task": t.ID, "task_id": t.ID, "request_id": t.Request, "accepted": true, "state": t.State})
 }

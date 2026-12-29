@@ -10,11 +10,12 @@
 ./scripts/worker-test.ps1 gofmt -l cmd/relayfinch/progress.go
 ./scripts/worker-test.ps1 go test -v -count=1 -run '^TestProgress' ./cmd/relayfinch
 ./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_worker_tools.py -v
+./scripts/worker-test.ps1 uv run --offline python -V
 ```
 
-入口优先查找 PATH 中的原生程序，跳过相对路径、仓库内程序和 Windows 商店占位入口。找不到时检查 `%USERPROFILE%\.relayfinch-dev\go\bin` 和 `%APPDATA%\uv\python\cpython-3.12.*-windows-x86_64-none`。Go 优先复用已有模块缓存，可回退到 `%USERPROFILE%\.relayfinch-dev\modules`。保留 Worker 的临时目录和编译缓存，Go 子进程使用临时 APPDATA，禁用模块下载与自动切换工具链。Python 自动加 `-I -B`。脚本只使用本机已有工具，不改变系统设置。
+入口支持 `go`、`gofmt`、`python` 和 `uv`，优先查找 PATH 中的原生程序，跳过相对路径、仓库内程序和 Windows 商店占位入口。找不到时检查 `%USERPROFILE%\.relayfinch-dev\go\bin`、`%APPDATA%\uv\python\cpython-3.12.*-windows-x86_64-none`、`%USERPROFILE%\.local\bin\uv.exe` 与 `%USERPROFILE%\.cargo\bin\uv.exe`。Go 优先复用已有模块缓存，可回退到 `%USERPROFILE%\.relayfinch-dev\modules`；子进程使用临时 APPDATA，禁用模块下载与自动切换工具链。uv 固定 `UV_OFFLINE=1` 与 `UV_PYTHON_DOWNLOADS=never`：只保留调用者已有的安全绝对 `UV_CACHE_DIR`、`UV_PYTHON_INSTALL_DIR`，否则在目录存在时回退到 `%USERPROFILE%\.relayfinch-dev\uv-cache` 与 `%APPDATA%\uv\python`，相对路径和仓库内缓存会被忽略或移除。保留 Worker 的临时目录和编译缓存，Python 自动加 `-I -B`。脚本只使用本机已有工具，不扩展系统 PATH、不加载用户配置、不改变系统设置。
 
-检查每条命令的 `$LASTEXITCODE`。入口用法错误返回 2，缺工具或启动失败返回 127 并输出 `worker-test:` 诊断，启动后透传工具退出码。确认 gofmt 没有列出文件、测试确实匹配并执行。合成测试需要 PowerShell 7 和 .NET Framework 的 csc，跳过需单独报告。
+检查每条命令的 `$LASTEXITCODE`。入口用法错误返回 2，缺工具或启动失败返回 127 并输出 `worker-test:` 诊断，启动后透传工具退出码。确认 gofmt 没有列出文件、测试确实匹配并执行。合成测试需要 PowerShell 7 和 .NET Framework 的 csc，跳过需单独报告。`test_worker_tools.py` 用合成可执行文件核对 PATH/回退发现、参数保真、环境隔离、仓库与相对路径拒绝、uv 离线环境/缓存回退和 2/127/透传退出码；`python -m unittest discover -s scripts -p test_dev.py -k Readiness -v` 核对就绪诊断的目录、身份、许可/程序变化、自检、凭证、暂停、项目配置冲突与并发、未知字段、工具和离线缓存分类。
 
 ## Windows 插件包安装回归
 
@@ -75,7 +76,16 @@ go test -count=1 -run "^(TestWorkspaceWriteTrackerUnknownBatches|TestMCPExecutio
 
 该命令覆盖已知 `0` 与未知省略、`execution_summary` 聚合，以及 `compact=true` 仅省略详情中的 `evidence`（默认完整响应和列表不受影响）。
 
-运行 `go test -count=1 -run "TestWrapUp|TestProgressEvidence|TestMCPOfflineBoundary" ./cmd/relayfinch` 检查开发模板与收尾机制。回环测试核对真实请求中的 `max` 和 `low`、模板提示和 30 分钟截止时间。用临时配置缩短硬超时，验证仅一次请求、到期中断且不生成成功交付。阶段测试使用模拟发送函数验证两个阈值、去重、原回合绑定及撤权、暂停和预算拒绝。证据测试检查脱敏、任务间指纹隔离、缺失用量和首次文件变更时间。
+运行 `go test -count=1 -run "TestWrapUp|TestProgressEvidence|TestMCPOfflineBoundary" ./cmd/relayfinch` 检查开发模板与收尾机制。回环测试核对真实请求中的 `max` 和 `low`、模板提示、默认 30 分钟和显式 60 分钟截止时间，以及提前完成与重放后的请求计数。用临时配置缩短硬超时，验证仅一次请求、到期中断且不生成成功交付。阶段测试使用模拟发送函数验证两个阈值、去重、原回合绑定及撤权、暂停和预算拒绝。证据测试检查脱敏、任务间指纹隔离、缺失用量和首次文件变更时间。
+
+#58 的定向检查不等待一小时，也不使用短时显式委派触发副作用：显式时限只允许 `develop` 的 1800 或 3600 秒，默认 1800 秒，续派不继承，旧请求默认去重保持兼容，改变时限和 explore 重放会被拒绝且零写入。运行：
+
+```powershell
+./scripts/worker-test.ps1 go test -count=1 -run '^(TestTaskTimeoutReservation|TestTaskTimeoutSendDoesNotInherit|TestTaskTimeoutWrapUpWindow|TestDefaultTaskAndHookTimeouts|TestProbeReadiness)$' -v ./cmd/relayfinch
+./scripts/worker-test.ps1 gofmt -l cmd/relayfinch/ledger.go cmd/relayfinch/dispatch.go cmd/relayfinch/main.go cmd/relayfinch/mcp.go cmd/relayfinch/timeout_test.go
+./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_worker_tools.py -v
+./scripts/worker-test.ps1 python -m unittest discover -s scripts -p test_dev.py -k Readiness -v
+```
 
 ```powershell
 $env:RELAYFINCH_LIVE_A12 = ''

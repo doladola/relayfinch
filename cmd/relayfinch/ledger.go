@@ -14,6 +14,12 @@ import (
 var db *sql.DB
 var root, workspace, scope, cli, exe string
 
+const maxTaskTimeoutSeconds = 3600
+
+func validExplicitTimeout(seconds int) bool {
+	return seconds == 1800 || seconds == maxTaskTimeoutSeconds
+}
+
 type task struct {
 	Project                                                                              string `json:",omitempty"`
 	WorkspaceKey                                                                         string `json:",omitempty"`
@@ -91,8 +97,20 @@ func reserve(req, thread, parent, name, prompt, effort string, write bool) (*tas
 	return reserveTask(req, thread, parent, name, prompt, effort, write, "")
 }
 func reserveTask(req, thread, parent, name, prompt, effort string, write bool, revision string) (*task, bool) {
+	return reserveWithTimeout(req, thread, parent, name, prompt, effort, write, revision, nil)
+}
+func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int) (*task, bool) {
 	require(req != "" && len(req) <= 128 && prompt != "", "request_and_prompt_required")
-	hash := digest([]any{thread, parent, name, prompt, effort, write})
+	if timeoutSeconds != nil {
+		require(validExplicitTimeout(*timeoutSeconds), "invalid_timeout")
+	}
+	// Omit the default timeout so requests accepted by older versions keep
+	// their original digest; only an explicit override changes deduplication.
+	identity := []any{thread, parent, name, prompt, effort, write}
+	if timeoutSeconds != nil && *timeoutSeconds != cfg.Timeout {
+		identity = append(identity, *timeoutSeconds)
+	}
+	hash := digest(identity)
 	tx := must(db.Begin())
 	defer tx.Rollback()
 	if old := find(tx, "request=?", req); old != nil {
@@ -100,6 +118,9 @@ func reserveTask(req, thread, parent, name, prompt, effort string, write bool, r
 		var d string
 		check(tx.QueryRow("select digest from tasks where id=?", old.ID).Scan(&d))
 		require(hash == d, "request_conflict")
+		if timeoutSeconds != nil {
+			require(old.Template == "develop" && old.Permission == "workspace-write", "invalid_timeout")
+		}
 		return old, false
 	}
 	require(flag(tx, "disabled") == "" && flag(tx, "pause") == "", "dispatch_paused")
@@ -116,7 +137,7 @@ func reserveTask(req, thread, parent, name, prompt, effort string, write bool, r
 	require(os.Getenv(key) != "", "missing_key")
 	require(cli != "", "missing_codex")
 	created := now()
-	t := &task{ID: uid(), Home: uid(), Thread: thread, Request: req, Parent: parent, State: "pending", Phase: "unsent", Model: model, Created: created, Deadline: created + int64(cfg.Timeout)}
+	t := &task{ID: uid(), Home: uid(), Thread: thread, Request: req, Parent: parent, State: "pending", Phase: "unsent", Model: model, Created: created}
 	t.Project = revision
 	t.WorkspaceKey = digest(workspace)
 	if thread != "" {
@@ -159,6 +180,12 @@ func reserveTask(req, thread, parent, name, prompt, effort string, write bool, r
 	t.Permission = p.Permission
 	t.Template = name
 	t.Effort = effort
+	if timeoutSeconds != nil {
+		require(name == "develop" && p.Permission == "workspace-write", "invalid_timeout")
+		t.Deadline = created + int64(*timeoutSeconds)
+	} else {
+		t.Deadline = created + int64(cfg.Timeout)
+	}
 	t.Config = digest([]any{cfg, p, model, baseURL})
 	var count, busy int
 	check(tx.QueryRow("select count(*),count(case when home=? then 1 end) from tasks where active=1", t.Home).Scan(&count, &busy))

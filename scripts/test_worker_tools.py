@@ -32,7 +32,8 @@ class WorkerProbe
             }
             string[] names = {
                 "PATH", "APPDATA", "GOPROXY", "GOTOOLCHAIN", "GONOPROXY", "GOENV", "GOWORK",
-                "GOMODCACHE", "GOCACHE", "TEMP", "TMP", "TMPDIR", "GOTMPDIR"
+                "GOMODCACHE", "GOCACHE", "TEMP", "TMP", "TMPDIR", "GOTMPDIR",
+                "UV_OFFLINE", "UV_NO_CONFIG", "UV_PYTHON_DOWNLOADS", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"
             };
             foreach (string name in names)
             {
@@ -194,6 +195,9 @@ class WorkerToolsTests(unittest.TestCase):
         modules.mkdir(parents=True)
         python = self.install_probe(
             self.appdata / "uv/python/cpython-3.12.12-windows-x86_64-none/python.exe")
+        uv = self.install_probe(self.home / ".local/bin/uv.exe")
+        uv_cache = self.home / ".relayfinch-dev/uv-cache"
+        uv_cache.mkdir(parents=True)
 
         result, log = self.run_wrapper("go", "test", "-count=1", "./cmd/relayfinch")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -225,6 +229,85 @@ class WorkerToolsTests(unittest.TestCase):
             "-p", "test_worker_tools.py",
         ])
 
+        result, log = self.run_wrapper("uv", "run", "--offline", "support test")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_probe(log)
+        self.assert_same_path(data["exe"], uv)
+        self.assertEqual(data["args"], ["run", "--offline", "support test"])
+        self.assertEqual(data["env"]["UV_NO_CONFIG"], "1")
+        self.assertEqual(data["env"]["UV_OFFLINE"], "1")
+        self.assertEqual(data["env"]["UV_PYTHON_DOWNLOADS"], "never")
+        self.assert_same_path(data["env"]["UV_CACHE_DIR"], uv_cache)
+        self.assert_same_path(data["env"]["UV_PYTHON_INSTALL_DIR"], self.appdata / "uv/python")
+
+    def test_uv_rejects_repository_and_relative_caches(self):
+        uv = self.install_probe(self.home / ".local/bin/uv.exe")
+        repo_cache = self.repo / "uv-cache"
+        repo_python = self.repo / "uv-python"
+        repo_cache.mkdir()
+        repo_python.mkdir()
+        result, log = self.run_wrapper(
+            "uv", "sync",
+            extra_env={"UV_CACHE_DIR": str(repo_cache),
+                       "UV_PYTHON_INSTALL_DIR": str(repo_python)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_probe(log)
+        self.assert_same_path(data["exe"], uv)
+        self.assertEqual(data["env"]["UV_CACHE_DIR"], "<unset>")
+        self.assertEqual(data["env"]["UV_PYTHON_INSTALL_DIR"], "<unset>")
+
+        result, log = self.run_wrapper(
+            "uv", "sync",
+            extra_env={"UV_CACHE_DIR": "relative-cache",
+                       "UV_PYTHON_INSTALL_DIR": "relative-python"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_probe(log)
+        self.assertEqual(data["env"]["UV_CACHE_DIR"], "<unset>")
+        self.assertEqual(data["env"]["UV_PYTHON_INSTALL_DIR"], "<unset>")
+
+        fallback_cache = self.home / ".relayfinch-dev/uv-cache"
+        fallback_python = self.appdata / "uv/python"
+        fallback_cache.mkdir(parents=True)
+        fallback_python.mkdir(parents=True)
+        result, log = self.run_wrapper(
+            "uv", "sync",
+            extra_env={"UV_CACHE_DIR": str(repo_cache),
+                       "UV_PYTHON_INSTALL_DIR": str(repo_python)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_probe(log)
+        self.assert_same_path(data["env"]["UV_CACHE_DIR"], fallback_cache)
+        self.assert_same_path(data["env"]["UV_PYTHON_INSTALL_DIR"], fallback_python)
+
+        worker_cache = self.base / "worker-uv-cache"
+        worker_python = self.base / "worker-uv-python"
+        worker_cache.mkdir()
+        worker_python.mkdir()
+        result, log = self.run_wrapper(
+            "uv", "sync",
+            extra_env={"UV_CACHE_DIR": str(worker_cache),
+                       "UV_PYTHON_INSTALL_DIR": str(worker_python)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_probe(log)
+        self.assert_same_path(data["env"]["UV_CACHE_DIR"], worker_cache)
+        self.assert_same_path(data["env"]["UV_PYTHON_INSTALL_DIR"], worker_python)
+
+    def test_uv_uses_cargo_fallback_and_path_preference(self):
+        cargo_uv = self.install_probe(self.home / ".cargo/bin/uv.exe")
+        result, log = self.run_wrapper("uv", "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_same_path(self.read_probe(log)["exe"], cargo_uv)
+
+        path_bin = self.base / "uv-bin"
+        path_uv = self.install_probe(path_bin / "uv.exe")
+        result, log = self.run_wrapper(
+            "uv", "--version", extra_env={"PATH": str(path_bin)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_same_path(self.read_probe(log)["exe"], path_uv)
+
     def test_rejects_relative_and_repository_candidates(self):
         repo_bin = self.repo / "bin"
         self.install_probe(repo_bin / "go.exe")
@@ -239,9 +322,10 @@ class WorkerToolsTests(unittest.TestCase):
                 self.assertFalse(log.exists())
 
         self.install_probe(self.repo / ".relayfinch-dev/go/bin/go.exe")
+        self.install_probe(self.repo / ".local/bin/uv.exe")
         self.install_probe(
             self.repo / "uv/python/cpython-3.12.12-windows-x86_64-none/python.exe")
-        for tool in ("go", "python"):
+        for tool in ("go", "python", "uv"):
             with self.subTest(tool=tool):
                 result, log = self.run_wrapper(
                     tool, "version",
@@ -322,6 +406,11 @@ class WorkerToolsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 127)
         self.assertNotEqual(result.returncode, 1)
         self.assertIn("missing usable go", result.stderr.lower())
+        self.assertFalse(log.exists())
+
+        result, log = self.run_wrapper("uv", "--version")
+        self.assertEqual(result.returncode, 127)
+        self.assertIn("missing usable uv", result.stderr.lower())
         self.assertFalse(log.exists())
 
 

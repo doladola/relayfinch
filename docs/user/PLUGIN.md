@@ -109,6 +109,8 @@ codex plugin add relayfinch@relayfinch-local
 
 每个新的客户端会话都应先调用 `relayfinch_probe`，核对实际 `workspace`、`version` 和项目授权。同一实际目录的新会话可以沿用有效的项目许可，但 `relayfinch_status` 只能看到当前会话线程自己的任务；要查看先前任务，请回到原会话（见[常见问题](GUIDE.md#常见问题)）。许可键包含精确目录，因此另一个 Git worktree 需要单独授权，本身不会显示为 `self_check=stale`；只有在同一目录沿用既有许可时，如果二进制、构建或版本改变，才会显示 `self_check=stale`。许可不会自动授予或续期，请先核对再按需授权。
 
+`relayfinch_probe` 和 `preflight` 会区分项目配置冲突与并发：`project_changed`/`self_check` 反映程序、构建或资源配置变化，`project_configuration_blocked` 表示仓库内 `.codex` 配置阻断；`active_tasks`、`workspace_active`、`workspace_write_active`、`scope_active` 在可读账本时给出活动任务计数，`capacity_full` 表示已达并发上限。字段缺失时按未知处理。预检还单列 Go、gofmt、Python、uv 以及 Go 模块缓存、uv 缓存与 uv Python 目录的就绪状态，不自动沿用其他工作树许可。
+
 使用 `relayfinch_status` 按 `task_id` 或 `request_id` 查询详情时，`untrusted_summary` 返回新交付的完整摘要。旧账本中已截短的摘要不会自动补全。摘要来自模型，评审前请核对实际改动与执行证据。
 
 详情查询默认返回完整 `evidence`。仅查看常规进度时可设 `compact=true`，此时只省略 `evidence`，不截短 `untrusted_summary`、`usage`、`execution_summary`、时间戳或事件字段。诊断、评审和验收必须使用完整详情（省略 `compact` 或设为 `false`）。列表查询不受 `compact` 影响。
@@ -117,7 +119,7 @@ codex plugin add relayfinch@relayfinch-local
 
 从 0.2.1 起，`develop` 默认使用 `max` 推理等级，`explore` 保持 `low`。高推理等级可能增加用量和等待时间。派发前请说明已确定的设计、允许修改的文件、验收命令和禁止操作。开发模板建议尽量在两分钟、八条探索命令内开始安全修改，避免重复读取，遇到两次同类失败后换方法或报告阻塞。这些是模型指引，程序不会按命令数强制终止。
 
-两个模板默认从任务创建起计时 30 分钟。对于已确认且仍在运行的开发任务，监督进程会尝试在剩余 5 分钟时要求停止扩展范围，在剩余 2 分钟时要求停止工具调用并立即交付。提醒使用原回合，可能消耗额度。它不会启动新任务、提高权限或延长截止时间。
+两个模板默认从任务创建起计时 30 分钟（1800 秒）。`develop` 可显式选择 `timeout_seconds` 为 1800 或 3600（CLI 为 `--timeout-seconds`/`--timeout`），仅对本次任务生效，不修改全局设置；`explore` 不支持显式时限，非法值拒绝且不创建任务。`relayfinch_send` 不继承父任务时限，省略时回到默认 1800 秒。相同内容和时限才幂等去重，同一请求改变时限会返回冲突；旧请求的默认去重保持兼容。对于已确认且仍在运行的开发任务，监督进程会尝试在剩余 5 分钟时要求停止扩展范围，在剩余 2 分钟时要求停止工具调用并立即交付。提醒使用原回合，可能消耗额度。它不会启动新任务、提高权限或延长截止时间。
 
 到期仍会请求中断，默认最多再等待 10 秒让进程停止。收到 `interrupted` 或部分交付时，请检查实际差异、退出码和未完成项。提醒无法保证模型及时交付。
 
@@ -213,7 +215,7 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/$version/bin/r
 | 只读探索 | `& $relayfinch project-authorize read-only confirm-opencode-go` | `"$relayfinch" project-authorize read-only confirm-opencode-go` |
 | 探索和工作区写入 | `& $relayfinch project-authorize workspace-write confirm-opencode-go` | `"$relayfinch" project-authorize workspace-write confirm-opencode-go` |
 
-再次调用 `relayfinch_probe`，确认 `project_permission` 与选择一致、`self_check=passed` 且 `dispatch_enabled=true`。现在可以[试一次只读探索](GUIDE.md#从查询到修改)。
+再次调用 `relayfinch_probe`，确认 `project_permission` 与选择一致、`self_check=passed`、`project_changed=false`、`project_configuration_blocked=false` 且 `dispatch_enabled=true`。就绪诊断中的未知项或并发冲突须先核实。现在可以[试一次只读探索](GUIDE.md#从查询到修改)。
 
 许可绑定主机、系统用户、实际目录、供应商、模型和数据范围。同目录的新会话可以沿用许可。更换工作树、更新 CLI、插件或资源配置后，请重新核对。版本或程序变化会使既有许可显示 `self_check=stale` 并阻止派发，不会自动续授；请重新调用 `relayfinch_probe`，并按需再次运行授权命令。
 
@@ -230,13 +232,13 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/$version/bin/r
 | `paused=true` | 检查是否已全局停用或因供应商错误暂停 |
 | `socket_length_ok=false` | 检查用户目录下的套接字路径长度 |
 
-项目配置或 Hook 可能影响任务隔离时，程序也会拒绝执行。请检查项目配置，避免删除用户设置或放宽权限。探测通过后，预算、活跃任务数和供应商额度仍可能限制新任务。
+项目配置或 Hook 可能影响任务隔离时，程序也会拒绝执行；`project_configuration_blocked` 与并发（当前会话、同工作树活动任务与写入任务）分别报告，无法查询时显示 `unknown`。请检查项目配置，避免删除用户设置或放宽权限。探测通过后，预算、活跃任务数和供应商额度仍可能限制新任务。
 
 ## 完成通知
 
 通知可选。先运行 `& $relayfinch plugin-hooks plan` 查看配置，确认后运行 `& $relayfinch plugin-hooks apply`，再在客户端审阅并信任 Hook。Linux shell 请将 `& $relayfinch` 换成 `"$relayfinch"`。
 
-`PostToolUse` 异步跟踪任务，`UserPromptSubmit` 在后续请求时补充提示。通知不会恢复任务或确认事件。未收到提示时可用 `relayfinch_status` 查询。
+`PostToolUse` 异步跟踪任务，`UserPromptSubmit` 在后续请求时补充提示。Hook 可选，`hook_timeout_seconds` 默认 1920 秒，兼容默认 1800 秒任务；显式 3600 秒任务可能超过 Hook 等待窗口。通知不会恢复任务、确认事件或唤醒已结束的回合。未启用 Hook 或未收到提示时，在原会话用 `relayfinch_status` 按任务编号查询。
 
 ## 升级、切换安装包或卸载
 

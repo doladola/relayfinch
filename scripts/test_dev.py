@@ -175,5 +175,178 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(dev.doctor()["missing"], list(dev.TOOLS))
 
 
+class ReadinessTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path.cwd().resolve() / "synthetic-tree"
+        self.thread = "synthetic"
+
+    def probe(self, **changes):
+        data = dict(
+            host="host", uid="1000", workspace=str(self.root), version="test",
+            dispatch_tools=True, key_present=True, socket_length_ok=True,
+            cli_on_path=True, self_check="passed", dispatch_enabled=True,
+            paused=False, project_permission="workspace-write",
+            project_changed=False, project_configuration_blocked=False,
+            workspace_active=0, workspace_write_active=0, scope_active=0,
+        )
+        data.update(changes)
+        if "scope" not in changes:
+            data["scope"] = dev._scope_digest(
+                data["host"], data["uid"], self.thread, data["workspace"])
+        return data
+
+    def classify(self, data, thread=None, identity=("host", "1000"), identity_error=None):
+        reader = lambda _: data
+        with patch.dict(dev.RESUME, {"read": reader}):
+            if identity_error is not None:
+                with patch("dev.local_identity", side_effect=identity_error):
+                    return dev._classify_probe("synthetic", thread or self.thread, self.root)
+            with patch("dev.local_identity", return_value=identity):
+                return dev._classify_probe("synthetic", thread or self.thread, self.root)
+
+    def test_ready_probe_and_legacy_unknowns(self):
+        code, readiness = self.classify(self.probe())
+        self.assertEqual(code, "workspace-write")
+        self.assertEqual(readiness["directory"], "ready")
+        self.assertEqual(readiness["identity"], "ready")
+        self.assertEqual(readiness["project"], "ready")
+        self.assertEqual(readiness["conflict"], {"project_configuration": "none", "concurrency": "clear"})
+        self.assertEqual(readiness["tools"]["dispatch"], "ready")
+        self.assertEqual(readiness["unknown"], [])
+
+        legacy = self.probe(project_permission="read-only")
+        for key in ("project_changed", "project_configuration_blocked",
+                    "workspace_active", "workspace_write_active", "scope_active"):
+            legacy.pop(key)
+        code, readiness = self.classify(legacy)
+        self.assertEqual(code, "read-only")
+        self.assertEqual(readiness["conflict"]["project_configuration"], "unknown")
+        self.assertEqual(readiness["conflict"]["concurrency"], "unknown")
+        self.assertIn("project_configuration_blocked", readiness["unknown"])
+        self.assertIn("workspace_activity", readiness["unknown"])
+
+    def test_directory_and_identity_diagnostics(self):
+        other = self.root.parent / "other-tree"
+        data = self.probe(workspace=str(other))
+        code, readiness = self.classify(data)
+        self.assertEqual(code, "scope_mismatch")
+        self.assertEqual(readiness["directory"], "mismatch")
+        self.assertEqual(readiness["identity"], "ready")
+
+        code, readiness = self.classify(self.probe(), identity=("foreign", "1000"))
+        self.assertEqual(code, "scope_mismatch")
+        self.assertEqual(readiness["identity"], "mismatch")
+
+        missing = self.probe()
+        missing.pop("host")
+        code, readiness = self.classify(missing)
+        self.assertEqual(code, "identity_missing")
+        self.assertIn("host", readiness["unknown"])
+
+        code, readiness = self.classify(self.probe(), thread="other-session")
+        self.assertEqual(code, "scope_mismatch")
+        self.assertEqual(readiness["identity"], "mismatch")
+
+        code, readiness = self.classify(self.probe(), identity_error=OSError("unavailable"))
+        self.assertEqual(code, "invalid_probe")
+        self.assertEqual(readiness["identity"], "unknown")
+        self.assertIn("local_identity", readiness["unknown"])
+
+    def test_project_change_pause_credentials_and_tools(self):
+        code, readiness = self.classify(self.probe(project_changed=True, self_check="stale",
+                                                   dispatch_enabled=False))
+        self.assertEqual(code, "check_required")
+        self.assertEqual(readiness["project"], "changed")
+        self.assertEqual(readiness["self_check"], "stale")
+
+        code, readiness = self.classify(self.probe(project_permission="", dispatch_enabled=False))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["project"], "missing")
+
+        code, readiness = self.classify(self.probe(paused=True, dispatch_enabled=False))
+        self.assertEqual(code, "disabled")
+        self.assertTrue(readiness["paused"])
+
+        code, readiness = self.classify(self.probe(key_present=False, dispatch_enabled=False))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["credentials"], "missing")
+
+        code, readiness = self.classify(self.probe(dispatch_tools=False))
+        self.assertEqual(code, "query_only")
+        self.assertEqual(readiness["tools"]["dispatch"], "missing")
+
+        code, readiness = self.classify(self.probe(cli_on_path=False, dispatch_enabled=False))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["tools"]["codex"], "missing")
+
+        code, readiness = self.classify(self.probe(socket_length_ok=False, dispatch_enabled=False))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["tools"]["socket"], "too_long")
+
+        malformed = self.probe(key_present="yes", paused="no", project_changed="maybe")
+        code, readiness = self.classify(malformed)
+        self.assertEqual(code, "disabled")
+        for key in ("key_present", "paused", "project_changed"):
+            self.assertIn(key, readiness["unknown"])
+
+    def test_conflicts_distinguish_configuration_and_concurrency(self):
+        code, readiness = self.classify(self.probe(project_configuration_blocked=True, dispatch_enabled=False))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["conflict"]["project_configuration"], "blocked")
+        self.assertEqual(readiness["conflict"]["concurrency"], "clear")
+
+        code, readiness = self.classify(self.probe(workspace_active=2, workspace_write_active=1))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["conflict"]["concurrency"], "write_busy")
+
+        code, readiness = self.classify(self.probe(workspace_active=1, workspace_write_active=0))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["conflict"]["concurrency"], "read_only_active")
+
+        code, readiness = self.classify(self.probe(project_permission="read-only", workspace_active=1,
+                                                   workspace_write_active=0))
+        self.assertEqual(code, "read-only")
+        self.assertEqual(readiness["conflict"]["concurrency"], "read_only_active")
+
+        code, readiness = self.classify(self.probe(project_permission="read-only",
+                                                   scope_active=1, workspace_active=1))
+        self.assertEqual(code, "read-only")
+        code, readiness = self.classify(self.probe(capacity_full=True))
+        self.assertEqual(code, "disabled")
+        self.assertEqual(readiness["conflict"]["concurrency"], "capacity_full")
+
+        unknown = self.probe(project_permission="read-only")
+        unknown.pop("workspace_active")
+        unknown.pop("workspace_write_active")
+        code, readiness = self.classify(unknown)
+        self.assertEqual(code, "read-only")
+        self.assertEqual(readiness["conflict"]["concurrency"], "unknown")
+        self.assertIn("workspace_activity", readiness["unknown"])
+
+    def test_offline_cache_and_worker_tool_readiness(self):
+        fallback = self.root.parent / "fallback-cache"
+        with patch.dict("os.environ", {"UV_CACHE_DIR": "relative-cache"}, clear=False):
+            with patch("dev._usable_dir", side_effect=lambda path, root: fallback if path == fallback else None):
+                self.assertEqual(dev._offline_state("UV_CACHE_DIR", fallback, self.root), "fallback")
+            with patch("dev._usable_dir", return_value=None):
+                self.assertEqual(dev._offline_state("UV_CACHE_DIR", fallback, self.root), "rejected")
+
+        current = self.root.parent / "worker-cache"
+        with patch.dict("os.environ", {"UV_CACHE_DIR": str(current)}, clear=False):
+            with patch("dev._usable_dir", side_effect=lambda path, root: current if Path(path) == current else None):
+                self.assertEqual(dev._offline_state("UV_CACHE_DIR", fallback, self.root), "ready")
+            with patch("dev._usable_dir", return_value=None):
+                self.assertEqual(dev._offline_state("UV_CACHE_DIR", fallback, self.root), "missing")
+
+        with patch.dict("os.environ", {"UV_CACHE_DIR": str(self.root / "repo-cache")}, clear=False):
+            with patch("dev._usable_dir", return_value=None):
+                self.assertEqual(dev._offline_state("UV_CACHE_DIR", fallback, self.root), "rejected")
+
+        with patch("dev._worker_tool", side_effect=lambda name, root: None if name == "uv" else self.root / name), \
+             patch("dev._offline_state", side_effect=["ready", "fallback", "missing"]):
+            report = dev.worker_readiness(self.root)
+        self.assertEqual(report["tools"], {"go": "ready", "gofmt": "ready", "python": "ready", "uv": "missing"})
+        self.assertEqual(report["offline"], {"go_modules": "ready", "uv_cache": "fallback", "uv_python": "missing"})
+
 if __name__ == "__main__":
     unittest.main()
