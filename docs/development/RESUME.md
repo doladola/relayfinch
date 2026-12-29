@@ -1,5 +1,7 @@
 # 新会话恢复
 
+恢复架构相关工作时，按[讨论纪要](DESIGN.md)定位[对应决策](decisions/README.md)，核对后续替代记录和当前代码。旧方案和未决选项不提供本次授权。
+
 先阅读[开发入口](README.md)和[架构决策](ARCHITECTURE.md)。在工作树根目录运行以下命令。Linux 将 `./scripts/dev.ps1` 换成 `python3 -I scripts/dev.py`。
 
 ```powershell
