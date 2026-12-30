@@ -4,6 +4,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import runpy
 import secrets
 import shutil
 import tempfile
@@ -360,6 +361,22 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
+    def test_build_identity_handoff(self):
+        guide = (ROOT / GUIDE).read_text(encoding="utf8")
+        for marker, files in [
+            ("--archive-commit", ("build_plugin.py", "scripts/package_release.py")),
+            ("BUILD.json", ("test_plugin.py", "scripts/package_release.py")),
+        ]:
+            self.assertIn(marker, guide)
+            for file in files:
+                self.assertIn(marker, (ROOT / file).read_text(encoding="utf8"))
+        flags = runpy.run_path(str(ROOT / "build_plugin.py"))["revision_flags"]
+        revision = "ab" * 20
+        self.assertIn("main.sourceRevision=" + revision, " ".join(flags(revision)))
+        for invalid in ("", "ab627da", revision + " -s", "z" * 40):
+            with self.assertRaises(ValueError):
+                flags(invalid)
+
     def test_repository_matches_guide(self):
         self.assertEqual(validate_repository(ROOT), [])
 

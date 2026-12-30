@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	rdebug "runtime/debug"
 	"strings"
 
 	"relayfinch"
@@ -39,6 +40,7 @@ func (id identity) scopeFor(thread string) string {
 
 type connection struct {
 	identity
+	build    buildIdentity
 	home     string
 	dispatch bool
 }
@@ -85,6 +87,7 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 			"project_configuration_blocked": projectBlocked(c.dir),
 		}
 		info["dispatch_tools"] = c.dispatch
+		info["build"] = c.build
 		if c.dispatch {
 			c.describeGrant(ctx, info, scope)
 		}
@@ -119,6 +122,9 @@ func serveMCP(dispatch bool) error {
 }
 
 func (c *connection) readServer() *mcp.Server {
+	// Capture once, before a later installation can replace the executable path.
+	bi, _ := rdebug.ReadBuildInfo()
+	c.build = identifyBuild(bi, must(os.Executable()))
 	s := mcp.NewServer(&mcp.Implementation{Name: "relayfinch", Version: pluginVersion}, nil)
 	tool := func(name, description string) *mcp.Tool {
 		return &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool), DestructiveHint: new(bool)}}

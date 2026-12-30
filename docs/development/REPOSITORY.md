@@ -64,8 +64,8 @@
 | 路径 | 职责 | 调用者 |
 | --- | --- | --- |
 | `build.ps1` | 本地 Windows 封装：为 `windows` 和 `linux` 构建独立 CLI 目录（`bin` 与同级 `resources`），拒绝复用含旧 `SKILL.md` 或 `references` 的目录；不随包、不用于 CI 发布。 | 本地开发与手工验证。 |
-| `build_plugin.py` | 构建全新插件市场（编译 Go、复制 `plugin/` 与 `resources/`、生成 `mcp.json` 和市场清单），支持兼容缓存布局、`--dispatch` 和离仓 `prepare`；只依赖 Python 标准库。 | `scripts/package_release.py`、`scripts/ci.py`、测试与手工构建。 |
-| `test_plugin.py` | 在隔离临时 Home 和回环 App Server 中验证已构建的 CLI/插件包、工具集、授权与卸载行为；不随包。 | `scripts/package_release.py`、测试与手工验证。 |
+| `build_plugin.py` | 构建全新插件市场（编译 Go、复制 `plugin/` 与 `resources/`、生成 `mcp.json` 和市场清单）。本地记录 Git 提交和工作树状态，打包时由 `scripts/package_release.py` 通过 `--archive-commit` 传入导出提交。支持兼容缓存布局、`--dispatch` 和离仓 `prepare`，只依赖 Python 标准库。 | `scripts/package_release.py`、`scripts/ci.py`、测试与手工构建。 |
+| `test_plugin.py` | 在隔离临时 Home 和回环 App Server 中验证已构建的 CLI/插件包、工具集、授权与卸载行为。比对运行程序摘要，发行包额外核对 BUILD.json 的提交。不随包。 | `scripts/package_release.py`、测试与手工验证。 |
 
 `build_plugin.py` 是插件构建入口，以脚本所在的仓库根定位 `plugin/`、`resources/` 和 `cmd/relayfinch`；`package_release.py` 把它复制到插件包根，使离仓后的 `build_plugin.py prepare` 保持同一命令。`test_plugin.py` 是仓库根的发行包验收入口，由 `package_release.py` 在构建后调用，也可手工验证已构建目录；发布包中的 `docs/user/`、`LICENSE` 等由 `package_release.py` 复制，不由这两个脚本负责。二者留在根目录可保持文档命令和打包调用稳定；不要与 `scripts/` 下的开发与发布编排混在一起。
 

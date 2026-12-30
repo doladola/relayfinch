@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import platform
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,16 +56,33 @@ def prepare(source, destination, home, dispatch):
     target_cache(destination / "plugins/relayfinch", home, dispatch)
 
 
-def build(dest, system, home=None, dispatch=False):
+def revision_flags(archive_commit=None):
+    if archive_commit is not None:
+        revision, dirty = archive_commit, False
+    elif (MODULE / ".git").exists():
+        try:
+            revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=MODULE).decode("ascii").strip()
+            dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=MODULE))
+        except (OSError, subprocess.CalledProcessError, UnicodeError):
+            return []
+    else:
+        return []
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", revision):
+        raise ValueError("Expected full Git commit")
+    return ["-ldflags", f"-X main.sourceRevision={revision} -X main.sourceModified={str(dirty).lower()}"]
+
+
+def build(dest, system, home=None, dispatch=False, archive_commit=None):
     if dispatch and not home:
         raise ValueError("Dispatch requires a host-specific --cache-home")
+    flags = revision_flags(archive_commit)
     dest = dest.resolve()
     dest.mkdir(parents=True, exist_ok=False)
     package = dest / "plugins/relayfinch"
     shutil.copytree(MODULE / "plugin", package)
     shutil.copytree(MODULE / "resources", package / "resources")
     binary = "relayfinch.exe" if system == "windows" else "relayfinch"
-    subprocess.run(["go", "build", "-trimpath", "-o", package / "bin" / binary,
+    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", *flags, "-o", package / "bin" / binary,
                     "./cmd/relayfinch"], cwd=MODULE, check=True,
                    env=dict(os.environ, GOOS=system, GOARCH="amd64", CGO_ENABLED="0"))
     write(package / "mcp.json", {
@@ -89,11 +107,14 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--cache-home", type=Path, help="Target CODEX_HOME for compatibility mode")
     parser.add_argument("--source", type=Path, help="Trusted prebuilt marketplace for prepare")
+    parser.add_argument("--archive-commit", help="Full Git commit of the exported source archive")
     parser.add_argument("--dispatch", action="store_true", help="Include gated tools and forward the host key to the broker")
     args = parser.parse_args()
     if args.system == "prepare":
+        if args.archive_commit is not None:
+            parser.error("--archive-commit is only available for builds")
         prepare(args.source or MODULE / "market", args.destination, args.cache_home, args.dispatch)
     else:
         if args.source:
             parser.error("--source is only available with prepare")
-        build(args.destination, args.system, args.cache_home, args.dispatch)
+        build(args.destination, args.system, args.cache_home, args.dispatch, args.archive_commit)
