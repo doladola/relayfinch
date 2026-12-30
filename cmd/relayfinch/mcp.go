@@ -40,9 +40,11 @@ func (id identity) scopeFor(thread string) string {
 
 type connection struct {
 	identity
-	build    buildIdentity
-	home     string
-	dispatch bool
+	build         buildIdentity
+	home          string
+	dispatch      bool
+	keySource     string
+	serviceOnline bool
 }
 
 func (c *connection) requestScope(meta mcp.Meta) (string, error) {
@@ -87,6 +89,10 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 			"project_configuration_blocked": projectBlocked(c.dir),
 		}
 		info["dispatch_tools"] = c.dispatch
+		if c.keySource != "" {
+			info["key_source"] = c.keySource
+			info["service_online"] = c.serviceOnline
+		}
 		info["build"] = c.build
 		if root != "" && exists(corePath("state.json")) {
 			info["core"] = coreStatus()

@@ -34,6 +34,8 @@ func portableEntry(args []string) bool {
 		cmd = args[0]
 	}
 	switch cmd {
+	case "doctor", "run", "send":
+		prepareCredential()
 	case "serve-detached":
 		// A kill-on-close job would make running tasks depend on the client.
 		isolateCore()
@@ -45,14 +47,14 @@ func portableEntry(args []string) bool {
 	case "core", "core-serve", "mcp", "upgrade", "rollback":
 		panic("portable_use_serve_or_stop")
 	case "tool-list":
-		portableTool(nil)
+		portableTool(nil, false)
 		return true
 	case "query", "portable-call":
 		prepareResources(exe)
 		var in portableCall
 		check(json.NewDecoder(os.Stdin).Decode(&in))
 		require(cmd == "portable-call" || in.Name == "relayfinch_probe" || in.Name == "relayfinch_status", "invalid_query")
-		portableTool(&in)
+		portableTool(&in, cmd == "portable-call")
 		return true
 	}
 	if cmd != "stop" {
@@ -108,9 +110,17 @@ func portableEntry(args []string) bool {
 }
 
 // Reuse the same typed tool definitions and validators for CLI and HTTP.
-func portableTool(in *portableCall) {
+func portableTool(in *portableCall, online bool) {
 	ctx := context.Background()
 	c := &connection{identity: localIdentity(), home: root, dispatch: true}
+	if in != nil {
+		require(c.dir == in.Workspace, "workspace_changed")
+		switch in.Name {
+		case "relayfinch_probe", "relayfinch_run", "relayfinch_send":
+			c.keySource = prepareCredential()
+			c.serviceOnline = online
+		}
+	}
 	s := c.readServer()
 	c.addDispatch(s)
 	a, b := mcp.NewInMemoryTransports()
@@ -122,7 +132,6 @@ func portableTool(in *portableCall) {
 		printJSON(must(client.ListTools(ctx, nil)).Tools)
 		return
 	}
-	require(c.dir == in.Workspace, "workspace_changed")
 	result := must(client.CallTool(ctx, &mcp.CallToolParams{Name: in.Name, Meta: mcp.Meta{"threadId": in.Thread}, Arguments: in.Arguments}))
 	printJSON(result)
 }

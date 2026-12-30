@@ -43,6 +43,26 @@ class Portable(unittest.TestCase):
                 self.assertIn("port_in_use", subprocess.run([exe, "serve"], **opts).stderr)
             if not win:
                 return
+            # A disposable USERPROFILE does not isolate HKCU. Test the release
+            # executable with a process key, then replace only registry I/O
+            # in a temporary build for the missing-environment cases.
+            sentinel = "synthetic-process-credential"
+            query = json.dumps(dict(Name="relayfinch_probe", Workspace=str(work),
+                                    Thread="fixture", Arguments={}))
+            direct = subprocess.run([exe, "query"], input=query, check=True,
+                                    **(opts | {"env": dict(env, OPENCODE_API_KEY=sentinel)}))
+            self.assertNotIn(sentinel, direct.stdout + direct.stderr)
+            self.assertEqual(json.loads(direct.stdout)["structuredContent"]["key_source"], "process")
+            root = Path(__file__).resolve().parents[1]
+            fake = base / "fixture.go"
+            fake.write_text('package main\nfunc persistentCredential(source string) (string,error) {'
+                            'return "synthetic-"+source+"-credential", nil }\n', encoding="utf8")
+            overlay = base / "overlay.json"
+            overlay.write_text(json.dumps({"Replace": {
+                str(root / "cmd/relayfinch/credential_windows.go"): str(fake)}}), encoding="utf8")
+            subprocess.run(["go", "build", "-overlay", overlay, "-trimpath", "-buildvcs=false",
+                            "-ldflags", "-X main.portable=yes", "-o", exe, "./cmd/relayfinch"],
+                           cwd=root, env=dict(os.environ, CGO_ENABLED="0"), check=True)
             plugin = base / "plugin"
             with zipfile.ZipFile(next(output.glob("*codex.zip"))) as z:
                 self.assertNotIn("relayfinch.exe", str(z.namelist()))
@@ -76,8 +96,13 @@ class Portable(unittest.TestCase):
             env["PATH"] = ""
             self.assertIn("unavailable_not_dispatched", str(call("run", args)))
             env["PATH"] = str(app)
+            env["OPENCODE_API_KEY"] = sentinel
             self.assertIn("missing_or_invalid_thread_id", str(call("probe", {}, "")))
             first = call("probe", {})
+            self.assertEqual(first["result"]["structuredContent"]["key_source"], "user")
+            self.assertFalse(first["result"]["structuredContent"]["service_online"])
+            self.assertNotIn("synthetic-user-credential", str(first))
+            self.assertNotIn(sentinel, str(first))
             self.assertIn("dispatch_enabled", str(first))
             self.assertFalse((app / "data/ledger.sqlite").exists())
             manual = None
@@ -95,7 +120,13 @@ class Portable(unittest.TestCase):
                     calls = [pool.submit(call, "run", args, user) for user in ("thread-a", "thread-b")]
                     for future in calls:
                         self.assertIn("project_authorization_required", str(future.result()))
-                self.assertIn("dispatch_enabled", str(call("probe", {})))
+                live = call("probe", {})["result"]["structuredContent"]
+                self.assertTrue(live["service_online"])
+                self.assertTrue(live["key_present"])
+                self.assertFalse(live["dispatch_enabled"])
+                self.assertEqual(live["key_source"], "process" if manual else "user")
+                self.assertNotIn(sentinel, str(live))
+                self.assertNotIn("synthetic-user-credential", str(live))
                 self.assertNotEqual(first["result"]["structuredContent"]["scope"],
                                     call("probe", {}, "thread-b")["result"]["structuredContent"]["scope"])
                 self.assertNotEqual(subprocess.run([exe, "serve"], **opts).returncode, 0)
@@ -176,6 +207,9 @@ class Portable(unittest.TestCase):
                              tool="relayfinch_probe", arguments={})
                 probe = json.loads(result["content"][0]["text"])
                 self.assertTrue(work.samefile(probe["workspace"]))
+                self.assertEqual(probe["key_source"], "user")
+                self.assertTrue(probe["key_present"])
+                self.assertFalse(probe["service_online"])
                 self.assertFalse(probe["dispatch_enabled"])
             finally:
                 child.stdin.close()
