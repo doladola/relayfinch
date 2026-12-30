@@ -36,9 +36,9 @@ func TestDebugTrace(t *testing.T) {
 	for _, n := range []float64{100, 400, 50} {
 		d.observe(obj{"method": "thread/tokenUsage/updated"}, obj{"tokenUsage": obj{"last": obj{"inputTokens": n, "secret": "secret"}}})
 	}
-	for range 2 {
+	for _, id := range []string{"secret-one", "secret-two"} {
 		d.observe(obj{"method": "item/started"}, obj{"item": obj{"type": "commandExecution"}})
-		x.recordEvidence(obj{"type": "commandExecution", "command": "Get-Content secret", "aggregatedOutput": "permission denied secret", "status": "failed", "id": "secret", "exitCode": "secret"}, now(), []byte("salt"))
+		x.recordEvidence(obj{"type": "commandExecution", "command": "Get-Content secret", "aggregatedOutput": "permission denied secret", "status": "failed", "id": id, "exitCode": "secret"}, now(), []byte("salt"))
 	}
 	d.message(`{"journal":[{"phase":"finish","reason":"deadline","next":"stop"},{"phase":"secret"},{"phase":"edit","reason":"secret","next":"stop"}]}`)
 	d.event("disconnect", nil)
@@ -96,8 +96,15 @@ func TestDebugLoopback(t *testing.T) {
 		t.Fatal(x.State, x.Reason)
 	}
 	report := unpack(f.run("debug-report", id))
-	if report["supervisor_reason"] != "none" || !strings.Contains(encode(report["worker_reported"]), "deadline") || sub(report, "observations")["terminal_checkpoint"] != true || sub(report, "observations")["deadline_triggered"] != false || !strings.Contains(f.run("debug-export", id), "timeline") {
+	root := sub(report, "report")
+	first := sub(root, "first_write")
+	declared := sub(sub(root, "capabilities"), "declared")
+	if report["supervisor_reason"] != "none" || !strings.Contains(encode(report["worker_reported"]), "deadline") || sub(report, "observations")["terminal_checkpoint"] != true || sub(report, "observations")["deadline_triggered"] != false || sub(root, "collection")["report_source"] != "trace_insights" || sub(first, "verified_modification")["status"] != "unknown" || declared["native_patch"] != false || declared["shell"] != "shell_command" || sub(root, "file_reads")["status"] != "collected" || sub(root, "usage")["status"] != "collected" {
 		t.Fatal(report)
+	}
+	exported := f.run("debug-export", id)
+	if !strings.Contains(exported, "timeline") || !strings.Contains(exported, `"seq"`) {
+		t.Fatal("export missing event sequence")
 	}
 	t.Run("foreign", func(t *testing.T) {
 		t.Setenv("CODEX_THREAD_ID", uid())

@@ -17,9 +17,11 @@ func (t *task) recordEvidenceWithFileChanges(it obj, at int64, salt []byte, file
 	e := obj{"id": it["id"], "type": it["type"], "status": it["status"], "exit": it["exitCode"]}
 	isFileChange := it["type"] == "fileChange"
 	isCommand := it["type"] == "commandExecution"
+	var elapsedSeconds *int64
 	if t.Created > 0 && at >= t.Created {
 		elapsed := at - t.Created
 		e["elapsed_seconds"] = elapsed
+		elapsedSeconds = &elapsed
 		if t.FirstWriteSeconds == nil && (isFileChange && it["status"] == "completed" || isCommand && known && fileChanges > 0) {
 			t.FirstWriteSeconds = &elapsed
 		}
@@ -49,7 +51,8 @@ func (t *task) recordEvidenceWithFileChanges(it obj, at int64, salt []byte, file
 			e["error_class"] = commandFailure(output)
 		}
 	}
-	t.trace.tool(e, t.FirstWriteSeconds != nil)
+	attempt := t.trace != nil && isCommand && isWriteAttempt(it)
+	t.trace.toolItem(e, it, salt, t.FirstWriteSeconds != nil, attempt, elapsedSeconds)
 	t.Evidence = append(t.Evidence, e)
 }
 

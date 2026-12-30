@@ -259,4 +259,4 @@ relayfinch="$targetHome/plugins/cache/relayfinch-local/relayfinch/$version/bin/r
 
 ## 调试任务
 
-`relayfinch_run` 和 `relayfinch_send` 可按次指定 `debug`。默认 off，basic 记录摘要，full 另记有界时间线。仅在用户明确同意本次详细采集后传 `debug: "full"` 和 `confirm_debug: true`。续派不继承，原请求改变模式会冲突。按任务查询 `relayfinch_status` 可见已启用模式和存储失败标志。用相同版本的 [CLI 查看、导出或清理](CLI.md#调试单次-worker-任务)，无需再调用模型。
+`relayfinch_run` 和 `relayfinch_send` 可按次指定 `debug`。默认 off，basic 记录摘要，full 另记有界时间线、逐请求样本、文件标识和操作明细。仅在用户明确同意本次详细采集后传 `debug: "full"` 和 `confirm_debug: true`。续派不继承，原请求改变模式会冲突。按任务查询 `relayfinch_status` 可见已启用模式和存储失败标志。用相同版本的 [CLI 查看、导出或清理](CLI.md#调试单次-worker-任务)；`debug-report` 的 `report` 汇总首写、输出、重复读取、失败和用量，并保留事件序号供导出回查，无需再调用模型。

@@ -137,4 +137,4 @@ go test -count=1 -timeout 7m ./...
 
 ## Worker 调试回归
 
-从仓库根目录在隔离的离线测试环境运行 `go test -count=1 -run 'TestDebug|TestMCPDispatch|TestTaskTimeout' ./cmd/relayfinch`。合成回环须只有一次请求，Worker 自报 deadline 时监督进程仍能正常完成。另查无确认拒绝、作用域、清理、续派不继承、指纹统计、断连记录、截断、脱敏和损坏调试表。不要将个人历史记录复制到夹具。
+从仓库根目录在隔离的离线测试环境运行 `go test -count=1 -run 'Test(Debug|Trace)|TestMCPDispatch|TestTaskTimeout' ./cmd/relayfinch`。合成回环须只有一次请求，Worker 自报 deadline 时监督进程仍能正常完成。`TestTrace*` 合成事件覆盖输出字节、截断标记、独立可观察工具结果、仅显式模型实收/包装开销、cwd 规范化与绝对/相对路径关联、简单 `pwsh`/`bash` 包装读命令及复杂命令未知、文件级范围分类与跨任务文件标识、逐请求用量与压缩变化、样本上限后的真实峰值序号、首写三层时刻、失败分类、采集时能力声明快照、旧记录、重复事件、容量上限和脱敏；回环用例另核对新报告字段与时间线序号。另查无确认拒绝、作用域、清理、续派不继承、指纹统计、断连记录、截断、脱敏和损坏调试表。不要将个人历史记录复制到夹具。

@@ -56,6 +56,17 @@ func TestModelCatalogLoopback(t *testing.T) {
 			if !known || window != 996147 || observations["usage_updates"] == float64(0) {
 				t.Fatalf("debug observations = %s", encode(observations))
 			}
+			capabilities := sub(sub(report, "report"), "capabilities")
+			declared := sub(capabilities, "declared")
+			nativeType, hasNativeType := declared["native_patch_type"]
+			hasNativePatch := hasNativeType && nativeType != nil
+			if declared["native_patch"] != tc.wantApplyPatch || hasNativePatch != tc.wantApplyPatch || (hasNativePatch && nativeType != "freeform") {
+				t.Fatalf("debug declared capabilities = %s", encode(declared))
+			}
+			runtimeCapabilities := sub(capabilities, "runtime_reported")
+			if runtimeCapabilities["sandbox"] != tc.permission || runtimeCapabilities["model_context_window"] != float64(996147) {
+				t.Fatalf("debug runtime capabilities = %s", encode(runtimeCapabilities))
+			}
 			var body string
 			select {
 			case body = <-bodies:

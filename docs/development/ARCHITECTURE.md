@@ -84,3 +84,21 @@ Shell `file_changes` 仅在批次比较完整有效时写入已知整数（包�
 Worker 可在原交付 JSON 的 journal 中附上最多 8 条阶段、原因、下一步枚举。只解析不超过 64 KiB 的消息，拒绝额外字段或任意文本。调试表不存提示词、原始输出、命令、路径、凭证或思维链。原交付保留原有保存语义。禁止为了调试开放工具、重放请求或修改权限。
 
 调试另记录 `thread/tokenUsage/updated.tokenUsage.modelContextWindow` 的有效正整数值到 `model_context_window` 与 full 时间线的 `usage` 样本；缺失或非法值不会用目录声明补齐，未收到有效正整数时保持为 `null`。`off` 不建立调试记录，也不采集该字段。
+
+## Worker 调试报告（#69）
+
+basic 在采集时跳过逐请求样本、压缩详情、文件标识和操作明细，写入检查点与读取报告时再用 basicSnapshot 限定范围。报告用 aggregate_only_basic 和 not_collected_basic 区分仅有汇总与未采集。TestTraceBasicAggregateOnly 同时检查内存、数据库、摘要与导出。以下逐事件分析仅适用于已确认的 full。
+
+`debug-report` 和 `debug-export` 在保留原 `observations` 字段的同时返回 `report` 摘要，供定位首写前耗时、命令分布、最大输出、重复读取、失败集中点和用量变化。分析数据随 `debug_traces` 的同一 JSON 保存为有界的 `insights`，读取报告时不再重放事件或重建时钟。旧记录缺少 `insights` 时 `report.collection.report_source` 为 `legacy_trace`：能从旧计数器或 full 时间线还原的项标记为 `partial_legacy`，其余保持 `null`/`unavailable_legacy`，不从缺字段推断为零。full 时间线仍限 1024 条，每个新事件带 1 起始 `seq`；读取旧记录导出时按数组顺序补 `seq`，仅用于报告回查；超出容量被丢弃的事件保留序号但不在时间线中，`debug-report` 不返回时间线。
+
+输出核算以监督进程可见的 `item/completed` `commandExecution.aggregatedOutput` 字节长度作为 `tool_output_bytes`（可能已被运行时截断并含截断标记），并把显式 `toolResultBytes`/`wrappedOutputBytes` 单列为 `observable_tool_result_bytes`。截断标记只在固定头尾窗口扫描固定模式，`not_detected` 不证明未截断；`truncated` 仅在标记命中或元数据明确时才有布尔值。`wrappedOutputBytes`、`toolResultBytes` 和 `modelOutputBytes` 都不当作模型实收：`model_received_bytes` 只接受明确的 `modelReceivedBytes`/`model_received_bytes`，`wrapper_overhead_bytes` 只接受明确的 `wrapperOverheadBytes`/`wrapper_overhead_bytes`，绝不通过模型实收减原始输出或任何字节差值推断（两者都可能被截断或处于不同层级）。`raw_tool_bytes`、`output_tokens` 同样只从明确数字字段取值，缺失保持 `null`；只有全部观测命令都给出对应字段时才汇总，避免把部分和当成总量。监督进程不观测模型请求包装或实收，不按输出字节估算 Token 或费用。`report.output.sources` 和 `largest_operations` 给出每项来源及带 `event_seq` 的最大操作。
+
+文件级重复读取使用 `watch()` 每次连接独立的内存密钥，对规范化路径做带域分隔的 HMAC-SHA256 并截为 12 字节作为 `file_id`。路径先按命令事件 `cwd` 解析，工作区内统一为工作区相对路径，工作区外保留规范化绝对路径；不同 `cwd` 下的同名相对路径不会合并，同一文件的绝对与相对形式可关联。同一任务连接内相同路径稳定，跨任务或重连不可关联；路径本身不写入账本。既有命令指纹在 `repeated_reads` 与 `command_fingerprint_repeated_reads` 中保留，非 24 位十六进制输入会先做 SHA-256 归一。路径优先来自 `commandActions` 的 read 动作；缺少该信息时只在内存中保守解析常见单文件 `Get-Content`/`cat`/`sed`/`head`/`tail`/`awk` 命令，并解包 `pwsh`/`powershell -Command` 与 `bash`/`sh`/`zsh`/`dash -c/-lc` 中的简单读命令，不执行任何命令。含管道、重定向、命令串联、变量/通配符、编码命令或无法唯一确定字面路径时一律保持未知或列入 `unparsed_reads`。范围解析在当前内存中读取命令和动作，支持常见 `Get-Content`/`Select-Object`、`sed -n`、`head`、`awk` 行选择；范围可解析时把后续读取分为与已有范围重叠的 `overlapping_rereads` 和不相交的 `segmented_reads`，无范围、曾有未知范围或范围上限饱和时计入 `unknown_range_rereads`，路径不可解析单列在 `unparsed_reads`。范围只保留起止行号，不保留命令文本。
+
+用量区分“更新次数”和推断请求样本：`thread/tokenUsage/updated.tokenUsage.last` 在同一回合内与上一条完全相同的连续快照视为重复更新，不生成新样本；变化或新回合的快照按相邻顺序生成至多 256 条 `request_samples`，并记录输入量差值。峰值事件序号在采集到新峰值时直接记录，不受 256 条样本上限影响；旧记录只有在没有丢弃时间线事件且保留样本中确实出现该峰值时才回填 `peak_input_event_seq`，否则保持 `null`，避免指向错误的样本。该推导无法证明真实模型调用数，`verified_model_requests` 保持 `null`。`total` 只保留最新累计快照 `latest_thread_total_snapshot`，绝不累加；任务基线差额单列 `task_delta`。缓存输入、未缓存输入（仅当 `cached <= input`）、缓存命中率（仅当 `input > 0`）、输出和总量分别输出，字段缺失或分母为零时为 `null`。压缩事件记录前后最近的有效请求快照和输入差值；没有后续有效快照时为空。不配置模型单价，`cost_usd` 恒为 `null`。
+
+首写记录分为首次写入尝试、首次观测到文件变化和独立验证的有效修改。原生 `fileChange` 的 `item/started` 即记录尝试，完成记录变化；Shell 写入尝试由保留在内存中的命令/动作模式推断，变化只取已知正数的批次快照，时间为任务创建起的观测时刻。三者都保留事件序号（如有），有效修改在没有独立验证输入时始终为 `unknown`，不把测试通过或完成状态当作文件有效性的证明。失败按工具失败、工具/交互权限拒绝、运行时断连、服务错误和 Worker 自述分开；`worker_reported` 始终未验证。服务错误只映射固定白名单原因，未知原因不外泄原文。
+
+工具能力分四层：`declared` 在任务开始、写入 Worker 目录配置时从 `workerModelCatalog(permission)` 生成安全快照并随 `insights` 保存，只读任务不声明原生补丁，可写任务声明 `apply_patch_tool_type=freeform`，同时保存声明窗口与截断预算；读取报告时直接使用该快照，不再调用当前目录生成器回填历史任务，旧数据缺少快照时 `declared` 为 `null` 并列入 `unknowns`。`runtime_reported` 只记录 `thread/start` 响应中的沙箱、审批策略、可选窗口以及可识别的工具清单，缺失工具清单时保持 `null`/`unknown`；`invoked`、`completed`、`succeeded` 按去重后的 `item` 标识统计 Shell 与原生补丁，命令缺少退出码时计入 `completed_with_unknown_exit` 而不算成功。窗口仍分别保留目录声明值、运行时 `tokenUsage.modelContextWindow` 或 `thread/start` 的客户端上报值和任务 `total` 状态，且明确前者不是服务端实测上限。
+
+容量上限保持有界：时间线 1024 条、请求样本 256 条、压缩变化 64 条、文件 128 个且每文件 16 个范围、最大输出操作和失败热点各 8 条、未解析读取 16 条、失败分组 32 个、去重 ID 集合 1024 个；溢出分别计数。重复的 `item/started`、`item/completed` 与 compaction 事件按任务内标识忽略并计入 `duplicate_events`；usage 快照按上述语义区分。调试记录仍只在 `DebugMode` 非空时创建，默认 `off`，`full` 需要显式确认；作用域过滤、活动 PID 校验、终态快照和清理语义不变。新增数据均为截断枚举、数字、HMAC 标识、安全声明快照和有界白名单工具名，不保存原始命令、文件内容、路径、凭证、会话正文或思维链；调试写入失败仍不改变任务结果。
