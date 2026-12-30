@@ -17,8 +17,10 @@ import runpy
 class Portable(unittest.TestCase):
     @staticmethod
     def cleanup_fixture(directory):
-        # App Server helpers can briefly retain handles after the parent exits.
-        deadline = time.monotonic() + 10
+        # On Windows, App Server helpers can retain CODEX_HOME beyond 10s
+        # after the parent exits. Bound cleanup separately from service startup.
+        deadline = time.monotonic() + 60
+        delay = .2
         while True:
             try:
                 directory.cleanup()
@@ -26,7 +28,8 @@ class Portable(unittest.TestCase):
             except PermissionError as error:
                 if getattr(error, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
                     raise
-                time.sleep(.2)
+                time.sleep(delay)
+                delay = min(delay * 2, 2)
 
     @unittest.skipUnless(os.environ.get("RF_ARTIFACTS"), "requires native artifacts")
     def test_artifacts(self):
