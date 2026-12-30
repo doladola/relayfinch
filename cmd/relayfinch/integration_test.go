@@ -19,11 +19,15 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
-	if len(os.Args) == 2 && (os.Args[1] == "core-serve" || os.Args[1] == "core-identify" || os.Args[1] == "plugin-review") {
+	if len(os.Args) == 2 && (os.Args[1] == "core-serve" || os.Args[1] == "core-identify" || os.Args[1] == "plugin-review" || os.Args[1] == "plugin-run") || len(os.Args) == 3 && os.Args[1] == "supervise" {
 		// A copied test executable stands in for a stamped native package.
 		slot := filepath.Base(filepath.Dir(filepath.Dir(must(os.Executable()))))
 		if validHash(slot) {
 			sourceRevision, sourceModified = slot[:40], "false"
+			if os.Args[1] == "supervise" {
+				syntheticCoreWorker()
+				return
+			}
 			main()
 			return
 		}

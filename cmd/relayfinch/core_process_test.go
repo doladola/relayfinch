@@ -12,6 +12,27 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Only the copied test executable takes this path. Use the real reservation,
+// claim, handoff, completion and readback without starting a model or Shell.
+func syntheticCoreWorker() {
+	require(os.Getenv(key) == "synthetic-core", "unexpected_credential")
+	managerRoot()
+	workspace = localIdentity().dir
+	scope = taskScope(os.Getenv("CODEX_THREAD_ID"))
+	openDB()
+	defer db.Close()
+	task := get(os.Args[2])
+	task.claim()
+	f := must(os.OpenFile(corePath("executed"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600))
+	check(f.Close())
+	until := time.Now().Add(30 * time.Second)
+	for !exists(corePath("finish")) && time.Now().Before(until) {
+		time.Sleep(25 * time.Millisecond)
+	}
+	task.State = "completed"
+	task.save(true)
+}
+
 func TestCoreProcess(t *testing.T) {
 	coreFixture(t)
 	home := filepath.Dir(root)
@@ -48,7 +69,7 @@ func TestCoreProcess(t *testing.T) {
 	for _, thread := range []string{"first", "second"} {
 		cmd := exec.Command(filepath.Join(adapter, "bin", coreBinary()), "mcp", "--dispatch")
 		cmd.Dir = workspace
-		cmd.Env = serviceEnv(workspace)
+		cmd.Env = append(serviceEnv(workspace), key+"=synthetic-core")
 		client := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 		conn := must(client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil))
 		defer conn.Close()
@@ -112,4 +133,49 @@ func TestCoreProcess(t *testing.T) {
 	}
 	stopCore()
 	call("first")
+	openDB()
+	defer db.Close()
+	g := projectGrant{Host: id.host, User: id.uid, Directory: workspace, Provider: provider, Endpoint: endpoint, Model: model, Data: transferScope, Permission: "read-only", CLI: filepath.Join(adapter, "bin", coreBinary()), Revision: "fixture", Checked: now()}
+	g.HostCheck = hostCheck(g)
+	setFlag(id.projectKey(), encode(g))
+	req := dispatchInput{Request: "same", Template: "explore", Prompt: "fixture"}
+	receipt := clients["first"].invoke("run", req, false)
+	if receipt["accepted"] != true {
+		t.Fatal("missing receipt")
+	}
+	expectPanic(t, "core_not_idle", func() { switchCore(&s, s.Previous) })
+	if len(clients["second"].invoke("status", obj{}, false)["tasks"].([]any)) != 0 {
+		t.Fatal("cross-session disclosure")
+	}
+	ep, _ := readEndpoint()
+	check(clients["first"].process.Kill())
+	clients["first"].Close()
+	if dead(ep.PID, ep.Birth) {
+		t.Fatal("adapter exit terminated Core")
+	}
+	// Simulate Core failure while its independent supervisor still owns a task.
+	check(must(os.FindProcess(ep.PID)).Kill())
+	until := time.Now().Add(5 * time.Second)
+	for !dead(ep.PID, ep.Birth) && time.Now().Before(until) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	clients["second"].parent = "first"
+	if got := clients["second"].invoke("run", req, false); got["task_id"] != receipt["task_id"] {
+		t.Fatal("request replayed")
+	}
+	check(os.WriteFile(corePath("finish"), nil, 0600))
+	until = time.Now().Add(5 * time.Second)
+	for time.Now().Before(until) {
+		if n, ok := coreActivity(); ok && n == 0 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	switchCore(&s, s.Previous)
+	if clients["second"].invoke("status", obj{}, false)["unread"] != float64(1) {
+		t.Fatal("lost unread result")
+	}
+	setFlag(id.projectKey(), "")
+	req.Request = "after-revocation"
+	clients["second"].invoke("run", req, true)
 }
