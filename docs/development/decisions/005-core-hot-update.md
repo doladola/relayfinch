@@ -1,6 +1,8 @@
 # ADR-005 独立于上游会话的 Core 热更新
 
-**已决策，待实现** · 补充 [ADR-001](001-core-interface-separation.md) · [开发任务 #72](https://github.com/doladola/relayfinch/issues/72)
+**已实现，部分已替代** · 补充 [ADR-001](001-core-interface-separation.md) · [开发任务 #72](https://github.com/doladola/relayfinch/issues/72)
+
+[ADR-006](006-portable-service.md) 调整后续目标，保留独立生命周期，改为停服替换主程序和独立插件分发。下文的多版本切换与自动恢复仍描述 #72 的实现。
 
 ## 为什么需要独立更新
 

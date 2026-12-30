@@ -8,6 +8,8 @@
 
 ## 后续决策
 
+[ADR-006](decisions/006-portable-service.md) 记录首次迁移后的简化方案，含[按需启动与失败处理时序图](decisions/006-portable-service.md#首次执行与失败处理)。主程序和插件各自安装，插件使用 HTTP + JSON 连接本机服务。
+
 [ADR-005](decisions/005-core-hot-update.md) 补充独立安装后的自举流程。上游会话长期在线时，Core 仍可在任务空闲时反复升级。实施进度见 [#72](https://github.com/doladola/relayfinch/issues/72)。
 
 ## 起点：用户在 GUI 中如何完成一次开发
