@@ -47,7 +47,12 @@ func stopCore() {
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 		defer cancel()
 		_, err := ep.call(ctx, coreRequest{Action: "stop"})
-		check(err)
+		if err != nil {
+			if err.Error() == "core_not_idle" {
+				panic("core_not_idle")
+			}
+			panic("core_stop_unconfirmed")
+		}
 	}
 	f := coreLock("instance", 7*time.Second)
 	require(f != nil, "core_stop_unconfirmed")

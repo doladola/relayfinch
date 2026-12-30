@@ -51,7 +51,11 @@ func main() {
 	if cmd == "core" {
 		managerRoot()
 		workspace = localIdentity().dir
-		require(!within(workspace, root) && !within(root, workspace), "workspace_overlaps_private_state")
+		// Management from a user's home is common. Never use an ancestor of
+		// private state as the self-check working directory.
+		if within(workspace, root) || within(root, workspace) {
+			workspace = corePath()
+		}
 		managerCommand(args[1:])
 		return
 	}

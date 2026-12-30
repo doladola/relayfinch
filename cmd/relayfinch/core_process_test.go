@@ -66,16 +66,18 @@ func TestCoreProcess(t *testing.T) {
 		check(os.WriteFile(file, data, 0700))
 	}
 	clients := map[string]*testSession{}
-	for _, thread := range []string{"first", "second"} {
+	connect := func(thread string) {
 		cmd := exec.Command(filepath.Join(adapter, "bin", coreBinary()), "mcp", "--dispatch")
 		cmd.Dir = workspace
 		cmd.Env = append(serviceEnv(workspace), key+"=synthetic-core")
 		client := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 		conn := must(client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil))
-		defer conn.Close()
+		t.Cleanup(func() { conn.Close() })
 		clients[thread] = &testSession{conn, cmd.Process, t, thread}
 		clients[thread].invoke("probe", obj{}, false)
 	}
+	connect("first")
+	connect("second")
 	defer stopCore()
 	switchCore(&s, first)
 	if coreStatus()["running"] != false {
@@ -102,8 +104,27 @@ func TestCoreProcess(t *testing.T) {
 		}
 		return ep.PID
 	}
-	pid := call("first")
-	if call("second") != pid {
+	// Both clients race the initial start. The same process must handle both
+	// requests before either client observes a successful connection.
+	ready := make(chan struct{})
+	pids := make(chan int, 2)
+	for _, client := range clients {
+		go func() {
+			pid := 0
+			defer func() { pids <- pid }()
+			<-ready
+			call := &mcp.CallToolParams{Name: "relayfinch_review", Arguments: reviewInput{Task: "missing", Result: "pass"}, Meta: mcp.Meta{"threadId": client.parent}}
+			result, err := client.CallTool(ctx, call)
+			if err == nil && result.IsError && len(result.Content) > 0 && result.Content[0].(*mcp.TextContent).Text == "unfinished" {
+				if ep, live := readEndpoint(); live {
+					pid = ep.PID
+				}
+			}
+		}()
+	}
+	close(ready)
+	pid, other := <-pids, <-pids
+	if pid == 0 || other != pid || call("second") != pid {
 		t.Fatal("duplicate core")
 	}
 	for _, name := range []string{"two", "three", "four"} {
@@ -148,8 +169,10 @@ func TestCoreProcess(t *testing.T) {
 		t.Fatal("cross-session disclosure")
 	}
 	ep, _ := readEndpoint()
-	check(clients["first"].process.Kill())
-	clients["first"].Close()
+	for _, client := range clients {
+		check(client.process.Kill())
+		client.Close()
+	}
 	if dead(ep.PID, ep.Birth) {
 		t.Fatal("adapter exit terminated Core")
 	}
@@ -159,8 +182,8 @@ func TestCoreProcess(t *testing.T) {
 	for !dead(ep.PID, ep.Birth) && time.Now().Before(until) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	clients["second"].parent = "first"
-	if got := clients["second"].invoke("run", req, false); got["task_id"] != receipt["task_id"] {
+	connect("first")
+	if got := clients["first"].invoke("run", req, false); got["task_id"] != receipt["task_id"] {
 		t.Fatal("request replayed")
 	}
 	check(os.WriteFile(corePath("finish"), nil, 0600))
@@ -172,10 +195,10 @@ func TestCoreProcess(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	switchCore(&s, s.Previous)
-	if clients["second"].invoke("status", obj{}, false)["unread"] != float64(1) {
+	if clients["first"].invoke("status", obj{}, false)["unread"] != float64(1) {
 		t.Fatal("lost unread result")
 	}
 	setFlag(id.projectKey(), "")
 	req.Request = "after-revocation"
-	clients["second"].invoke("run", req, true)
+	clients["first"].invoke("run", req, true)
 }
