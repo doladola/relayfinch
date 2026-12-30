@@ -8,6 +8,8 @@
 2. 查看[开发入口](docs/development/README.md)和[架构与决策](docs/development/ARCHITECTURE.md)。改插件时同时检查 `plugin/`、`build_plugin.py`、`test_plugin.py` 与 Go 端工具注册。
 3. 对用户可见的操作写入 `docs/user/`，实现细节、测试和发布记录写入 `docs/development/`。仓库内的 Skill 是交付给用户的产品文件，不代表本次开发已获委派许可。
 
+当改动涉及顶层目录、根文件清单、根脚本、`scripts/` 脚本清单、Skill 目录、工作流、资源文件、入口或打包/恢复文件的结构、增删改或职责变化时，再查看并同步更新[仓库结构与职责](docs/development/REPOSITORY.md)和[一致性检查](scripts/test_repository.py)中对应的关键清单与测试，并运行定向验证；普通内容变更不需要更新该指南。
+
 涉及架构调整时，先查[目标设计与讨论纪要](docs/development/DESIGN.md)和[相关决策](docs/development/decisions/README.md)，核对当前实现与未决事项。
 
 新会话按[恢复说明](docs/development/RESUME.md)运行只读恢复。历史事件不能代替当前授权。
