@@ -1,13 +1,13 @@
 # ADR-006 便携式主程序与独立 Codex 插件
 
-**已决策，待实现** · [重构任务 #76](https://github.com/doladola/relayfinch/issues/76) · [讨论纪要](../DESIGN.md) · 部分替代 [ADR-001](001-core-interface-separation.md) 和 [ADR-005](005-core-hot-update.md)
+**已进入[便携版实现与验收](../PORTABLE.md)** · [重构任务 #76](https://github.com/doladola/relayfinch/issues/76) · [讨论纪要](../DESIGN.md) · 部分替代 [ADR-001](001-core-interface-separation.md) 和 [ADR-005](005-core-hot-update.md)
 
 ## 安装与升级
 
 首次迁移时，用户需要分别识别 CLI、插件、缓存和安装确认状态。旧 MCP 进程退出后安装才成功，原报错无法区分文件占用和权限问题。将产品收敛为两类独立下载、独立安装的产物。
 
 - **主程序**按平台发布单个 Go 可执行文件。Windows 使用 `relayfinch.exe`，内嵌默认资源，首次运行在程序所在的可写目录生成 YAML 配置。数据、日志和运行状态默认相对该目录，不能依赖调用方工作目录。暂不做配置 TUI。
-- **Codex Plugin 就是 Codex Adapter**。源码目标目录为 `plugins/codex/`。首期只验证 Windows ZIP，交给 Codex 原生安装和卸载。ZIP 直接导入能力待目标客户端实测，失败后再评估其他路径。插件不携带主程序，不安装或修复主程序。
+- **Codex Plugin 就是 Codex Adapter**。源码目标目录为 `plugins/codex/`。首期只验证 Windows ZIP，交给 Codex 原生安装和卸载。Windows 桌面端已验证 Skill ZIP 导入和随包原生 MCP 工具调用。插件不携带主程序，不安装或修复主程序。
 - Windows 可选执行 `relayfinch install`，只将所在目录加入当前用户 PATH，重复执行不添加重复项。卸载命令只撤销本程序添加的项。手动启动无需注册 PATH。已经打开的客户端可能尚未获得更新后的环境变量。
 - 等待任务和未决派发结束，停止主程序，替换二进制，下次调用再启动。损坏时重新下载，开发阶段允许数据或配置不兼容。明确指出不兼容的文件和重置方式，由用户决定是否移走或删除。清空主程序目录会丢失许可和历史数据，插件及 PATH 项单独处理。
 

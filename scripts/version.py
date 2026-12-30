@@ -52,7 +52,7 @@ def plan(base, head):
     for tag in git("tag", "--list", "v*").splitlines():
         if VERSION.fullmatch(tag[1:]) and parts(tag[1:]) >= parts(target):
             raise ValueError(f"Target conflicts with {tag}")
-    return f"v{previous} -> v{target} - Windows/Linux amd64 CLI + plugin + SHA256SUMS (manual)"
+    return f"v{previous} -> v{target} - Windows/Linux amd64 binary + Windows Codex ZIP + SHA256SUMS (manual)"
 
 
 if __name__ == "__main__":

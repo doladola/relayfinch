@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tarfile
 import urllib.request
 import zipfile
 
@@ -28,29 +27,20 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def metadata(data, system):
-    if system == "windows":
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            require(archive.namelist().count("BUILD.json") == 1, "Missing or duplicate BUILD.json")
-            return json.loads(archive.read("BUILD.json"))
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-        files = [m for m in archive if m.name in ("BUILD.json", "./BUILD.json")]
-        require(len(files) == 1 and files[0].isfile(), "Missing or duplicate BUILD.json")
-        return json.loads(archive.extractfile(files[0]).read())
-
-
 def verify_bundle(data, runner, commit, target):
-    system, extension = PLATFORMS[runner]
+    system, _ = PLATFORMS[runner]
     platform = system + "-amd64"
-    names = {f"relayfinch-{target}-{platform}-{kind}.{extension}": kind for kind in ("cli", "plugin")}
-    assets = {}
+    prefix = f"relayfinch-{target}-{platform}"
+    names = [prefix]
+    if system == "windows":
+        names = [prefix + ".exe", prefix + "-codex.zip"]
     with zipfile.ZipFile(io.BytesIO(data)) as bundle:
-        require(sorted(bundle.namelist()) == sorted([*names, "SHA256SUMS"]), "Wrong artifact contents")
-        for name, kind in names.items():
-            assets[name] = bundle.read(name)
-            info = metadata(assets[name], system)
-            expected = dict(commit=commit, version=target, platform=platform, kind=kind)
-            require(expected.items() <= info.items(), f"Wrong build metadata: {name}")
+        require(sorted(bundle.namelist()) == sorted([*names, "BUILD.json", "SHA256SUMS"]),
+                "Wrong artifact contents")
+        assets = {name: bundle.read(name) for name in names}
+        expected = dict(commit=commit, version=target, platform=platform, kind="portable",
+                        files={name: sha(value) for name, value in assets.items()})
+        require(json.loads(bundle.read("BUILD.json")) == expected, "Wrong build metadata")
         require(bundle.read("SHA256SUMS") == checksums(assets), "Invalid SHA256SUMS")
     return assets
 

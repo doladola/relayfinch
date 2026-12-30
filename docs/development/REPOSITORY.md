@@ -1,5 +1,7 @@
 # 仓库结构与职责
 
+> 0.3 主程序和插件的当前构建、通信及验收见[便携版开发说明](PORTABLE.md)。下文如涉及原安装器、恢复包或多版本管理，仅用于旧版回归。
+
 本指南说明源码仓库的顶层结构、脚本分工和交付边界。安装与日常使用请看[用户指南](../user/GUIDE.md)，行为约束与决策请看[架构与决策](ARCHITECTURE.md)，环境准备请看[独立开发环境](ENVIRONMENT.md)，运行测试请看[测试指南](TESTING.md)。本指南用 `<!-- repository-guide:类别 -->` 注释标记的固定格式清单、入口直链、相对链接和示例命令路径由 [scripts/test_repository.py](../../scripts/test_repository.py) 自动核对。
 
 ## 顶层布局
@@ -28,6 +30,7 @@
 | `.github/` | GitHub Actions 工作流和 Issue/PR 模板，只服务仓库协作与发布，不随包分发。 |
 | `cmd/` | Go 命令源码；`cmd/relayfinch/` 同时提供独立 CLI 和 MCP 服务及其测试。 |
 | `docs/` | `docs/user/` 是随包用户说明，`docs/development/` 是仓库开发与维护文档。 |
+| `plugins/` | 独立框架适配器，当前为 Windows Codex ZIP。 |
 | `plugin/` | 插件源：`plugin.json` 清单和 `skills/` 下的随包 Skill；构建时据此生成市场布局与 MCP 配置。 |
 | `resources/` | 运行配置与任务模板的唯一源；构建时复制到 CLI 包和插件包的 `resources/`，不要直接编辑生成的副本。 |
 | `scripts/` | 开发、发布、恢复、实验和离线测试脚本；多数只在仓库使用，少数随 Windows 插件包分发或复制到恢复目录。 |
@@ -126,6 +129,8 @@
 | --- | --- | --- |
 | `scripts/worker-test.ps1` | Windows Worker 离线工具入口，限制 `go`、`gofmt`、`python`、`uv` 的查找、缓存和隔离环境。 | `AGENTS.md`、`docs/development/TESTING.md`、手工与 `test_worker_tools.py`。 |
 | `scripts/test-issue.ps1` | PowerShell Issue 工作流回归，使用临时 Git 仓库和模拟 GitHub。 | `.github/workflows/offline.yml`、手工。 |
+| `scripts/portable.py` | 构建独立主程序和 Windows Codex ZIP。 | CI、手工 |
+| `scripts/test_portable.py` | 临时目录离线验收便携产物。 | CI、手工 |
 | `scripts/probe_plugin_zip.py` | 比较 Skill ZIP 的 CLI 安装路径。加 `--mcp` 单独构建并验证 Windows stdio 插件，夹具位于 `scripts/testdata/mcp-probe/main.go`。 | 手工实验，不随产品发布。 |
 | `scripts/test_repository.py` | 核对本指南固定格式清单（关键目录与脚本等双向漂移、关键根文件存在）、入口直链、相对链接和示例命令路径；不记录全树快照。 | `unittest discover`、CI、手工。 |
 | `scripts/test_worker_tools.py`、`scripts/test_dev.py`、`scripts/test_resume.py`、`scripts/test_metrics.py`、`scripts/test_wait_ci.py` | Worker 入口、开发预检与项目环境、恢复证据、指标和 CI 等待的离线测试。 | `unittest discover -s scripts`、CI、定向测试。 |
@@ -147,6 +152,7 @@
 <!-- repository-guide:skills -->
 | 路径 | 角色 | 是否随包 |
 | --- | --- | --- |
+| `plugins/codex/skills/relayfinch/` | 便携版 Codex 工具调用与授权边界。 | 是（独立 ZIP） |
 | `plugin/skills/relayfinch/` | 插件任务 Skill：在已授权项目中调用插件工具探查、派发、跟踪、返工和验收；含 `SKILL.md`。 | 是（插件包） |
 | `plugin/skills/setup/` | 首次安装、主机/项目授权、凭证、自检和通知诊断 Skill；`plugin.json` 的 `onboardingSkill` 指向它；含 `SKILL.md`。 | 是（插件包） |
 | `.agents/skills/relayfinch-dev/` | 源码仓库开发迭代 Skill：Issue、工作树、验证、CI、发布与安装；含 `SKILL.md`。 | 否（仅仓库） |

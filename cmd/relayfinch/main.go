@@ -40,6 +40,9 @@ func main() {
 		}
 	}()
 	require(os.Getenv("RELAYFINCH_WORKER") == "" && os.Getenv("DELEGATE_WORKER") == "", "recursive_worker")
+	if portable == "yes" && portableEntry(os.Args[1:]) {
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		require(len(os.Args) == 2 || len(os.Args) == 3 && os.Args[2] == "--dispatch", "invalid_arguments")
 		check(serveMCP(len(os.Args) == 3))

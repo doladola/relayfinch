@@ -229,6 +229,9 @@ func projectChanged(g projectGrant) (changed bool) {
 			changed = true
 		}
 	}()
+	if portable == "yes" {
+		return g.HostCheck == "" || within(g.Directory, g.CLI) || hostCheck(g) != g.HostCheck
+	}
 	if root != "" {
 		if s := loadCore(); s.installed() {
 			return !managedGrant(g, s)

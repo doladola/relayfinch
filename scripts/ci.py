@@ -47,8 +47,6 @@ def prepare(archive):
         shutil.copyfileobj(source, dest)
         dest.seek(0)
         verify(dest)
-    if sys.platform == "win32":
-        embedded.download(runtime_archive(archive))
 
 
 def use_runner_owner():
@@ -77,10 +75,7 @@ def use_runner_owner():
 
 def test(archive, home, output):
     archive = Path(archive)
-    runtime = runtime_archive(archive).resolve() if sys.platform == "win32" else None
     archive = archive.resolve()
-    if runtime is not None:
-        embedded.verify(runtime)
     with archive.open("rb") as stream:
         verify(stream)
         with tarfile.open(fileobj=stream, mode="r:gz") as package:
@@ -118,24 +113,17 @@ def test(archive, home, output):
     run(cli, "--version")
     run("go", "version")
     run("go", "mod", "verify")
-    unformatted = subprocess.check_output(["gofmt", "-l", "cmd", "version.go"], cwd=ROOT, env=env)
+    unformatted = subprocess.check_output(["gofmt", "-l", "cmd", "plugins", "version.go"], cwd=ROOT, env=env)
     if unformatted:
         raise SystemExit("Run gofmt on:\n" + unformatted.decode())
     run("go", "vet", "./...")
     run("go", "test", "-count=1", "-timeout=7m", "-skip=^TestA12$", "./...")
-    market = home / "local-market"
-    run(sys.executable, "-I", "-B", "build_plugin.py", "windows" if os.name == "nt" else "linux",
-        market, "--cache-home", home / ".codex")
-    recovery = [sys.executable, "-I", "-B", "scripts/recover.py"]
-    run(*recovery, "install", market, "--yes")
-    run(*recovery, "rollback", "--yes")
-    verified = output or home / "verified"
-    package = [sys.executable, "-I", "-B", "scripts/package_release.py", verified]
-    if runtime is not None:
-        package.extend(["--runtime", str(runtime)])
-    run(*package)
-    if runtime is not None:
-        verify_windows_package(verified, home, cli, env)
+    # Legacy packages are separate developer fixtures, not prerequisites
+    # for producing or promoting a portable release.
+    portable = output or home / "portable"
+    run(sys.executable, "-I", "-B", "scripts/portable.py", portable)
+    env.update(RF_ARTIFACTS=str(portable), RF_CODEX_CLI=str(cli))
+    run(sys.executable, "-I", "-B", "scripts/test_portable.py")
 
 
 def verify_windows_package(verified, home, codex, env):

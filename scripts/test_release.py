@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -22,25 +21,19 @@ TAG = "v" + TARGET
 
 
 def bundle(runner, **changes):
-    system, ext = rf.PLATFORMS[runner]
-    files = {}
-    for kind in ("cli", "plugin"):
-        meta = dict(commit=SHA, version=TARGET, platform=system + "-amd64", kind=kind)
-        content = json.dumps(meta | changes).encode()
-        stream = io.BytesIO()
-        if ext == "zip":
-            with zipfile.ZipFile(stream, "w") as archive:
-                archive.writestr("BUILD.json", content)
-        else:
-            with tarfile.open(fileobj=stream, mode="w:gz") as archive:
-                entry = tarfile.TarInfo("./BUILD.json")
-                entry.size = len(content)
-                archive.addfile(entry, io.BytesIO(content))
-        files[f"relayfinch-{TARGET}-{system}-amd64-{kind}.{ext}"] = stream.getvalue()
+    system, _ = rf.PLATFORMS[runner]
+    platform = system + "-amd64"
+    prefix = f"relayfinch-{TARGET}-{platform}"
+    files = {prefix: b"linux"}
+    if system == "windows":
+        files = {prefix + ".exe": b"windows", prefix + "-codex.zip": b"adapter"}
+    meta = dict(commit=SHA, version=TARGET, platform=platform, kind="portable",
+                files={k: rf.sha(v) for k, v in files.items()})
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as artifact:
         for name, data in files.items():
             artifact.writestr(name, data)
+        artifact.writestr("BUILD.json", json.dumps(meta | changes))
         artifact.writestr("SHA256SUMS", rf.checksums(files))
     return output.getvalue()
 
@@ -106,7 +99,7 @@ class PromotionTests(unittest.TestCase):
     def setUp(self):
         self.api = FakeGitHub()
         self.assets = rf.candidates(self.api, "42", SHA, TARGET)
-        self.assertEqual(len(self.assets), 5)
+        self.assertEqual(len(self.assets), 4)
 
     def promote(self, apply=True):
         return rf.publish(self.api, TAG, SHA, "42", self.assets, apply)
@@ -115,13 +108,13 @@ class PromotionTests(unittest.TestCase):
         self.promote(False)
         self.assertFalse(self.api.writes)
         self.promote()
-        self.assertEqual(len(self.api.writes), 8)
+        self.assertEqual(len(self.api.writes), 7)
         self.assertIn("Already", self.promote())
-        self.assertEqual(len(self.api.writes), 8)
+        self.assertEqual(len(self.api.writes), 7)
         self.api.assets.pop()
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             self.promote()
-        self.assertEqual(len(self.api.writes), 8)
+        self.assertEqual(len(self.api.writes), 7)
 
     def test_interrupted_upload(self):
         with patch.object(self.api, "upload", side_effect=self.lost_ack):
@@ -130,7 +123,7 @@ class PromotionTests(unittest.TestCase):
         self.assertTrue(self.api.releases[0]["draft"])
         self.assertEqual(len(self.api.assets), 1)
         self.promote()
-        self.assertEqual(len(self.api.writes), 8)
+        self.assertEqual(len(self.api.writes), 7)
 
     def lost_ack(self, *args):
         FakeGitHub.upload(self.api, *args)
