@@ -1,12 +1,14 @@
-"""Build a skill-only ZIP and compare Codex CLI installation paths in disposable homes."""
+"""Compare CLI installation paths or build and exercise a standalone MCP ZIP."""
 
+import argparse
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import tempfile
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 NAME = "rf-zip-probe"
@@ -77,9 +79,82 @@ def probe(cli, archive, base, mode):
     print(mode, "verified", installed["pluginId"], installed["version"])
 
 
+def verify_stdio(command, cwd, proof):
+    calls = [
+        ("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                        "clientInfo": {"name": "probe", "version": "1"}}),
+        ("notifications/initialized", {}),
+        ("tools/list", {}),
+        ("tools/call", {"name": "unknown"}),
+        ("tools/call", {"name": "rf_zip_ping", "arguments": {}}),
+    ]
+    lines = []
+    for index, (method, params) in enumerate(calls):
+        request = dict(jsonrpc="2.0", method=method, params=params)
+        if not method.startswith("notifications/"):
+            request["id"] = index
+        lines.append(json.dumps(request))
+    run = subprocess.run([command], cwd=cwd, input="\n".join(lines) + "\n", text=True,
+                         capture_output=True, timeout=10, check=True,
+                         env={"SystemRoot": os.environ["SystemRoot"]})
+    replies = [json.loads(line) for line in run.stdout.splitlines()]
+    if ([r["id"] for r in replies] != [0, 2, 3, 4]
+            or replies[0]["result"]["protocolVersion"] != "2025-06-18"
+            or [t["name"] for t in replies[1]["result"]["tools"]] != ["rf_zip_ping"]
+            or replies[2]["error"]["code"] != -32602
+            or replies[3]["result"]["content"] != [{"type": "text", "text": "RF_MCP_OK " + proof}]):
+        raise RuntimeError("Unexpected MCP response")
+
+
+def build_mcp(dist):
+    if os.name != "nt":
+        raise SystemExit("Run this Windows smoke test on Windows x64")
+    name = "rf-mcp-probe"
+    proof = secrets.token_hex(8)
+    binary = "bin/" + name + ".exe"
+    manifest = dict(json.loads(FILES["plugin.json"]), name=name,
+                    description="Windows bundled stdio MCP verification")
+    spec = {"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {name: {"type": "stdio", "command": "./" + binary, "args": []}}}
+    with tempfile.TemporaryDirectory(dir=dist) as tmp:
+        root = Path(tmp)
+        exe = root / "probe.exe"
+        subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags",
+                        "-s -w -X main.proof=" + proof, "-o", exe, "./scripts/testdata/mcp-probe"],
+                       cwd=dist.parent, check=True, env=dict(os.environ, GOOS="windows",
+                                                          GOARCH="amd64", CGO_ENABLED="0"))
+        archive = root / (name + "-windows-amd64.zip")
+        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as package:
+            package.writestr("plugin.json", json.dumps(manifest))
+            package.writestr("mcp.json", json.dumps(spec))
+            package.write(exe, binary)
+        installed = root / "测试 plugin"
+        with ZipFile(archive) as package:
+            package.extractall(installed)
+        server = json.loads((installed / "mcp.json").read_bytes())["mcpServers"][name]
+        verify_stdio(installed / server["command"], root, proof)
+        target = dist / archive.name
+        # Moving from TemporaryDirectory preserves its private Windows ACL.
+        # Stage beside the target to inherit dist permissions before replacement.
+        with tempfile.NamedTemporaryFile(dir=dist, delete=False) as output:
+            staged = Path(output.name)
+        try:
+            shutil.copyfile(archive, staged)
+            staged.replace(target)
+        finally:
+            staged.unlink(missing_ok=True)
+        target.with_suffix(".expected.txt").write_text("RF_MCP_OK " + proof, encoding="ascii")
+        print(target, "stdio verified")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mcp", action="store_true", help="build and test Windows MCP ZIP only")
+    args = parser.parse_args()
     dist = Path(__file__).resolve().parents[1] / "dist"
     dist.mkdir(exist_ok=True)
+    if args.mcp:
+        return build_mcp(dist)
     archive = dist / (NAME + ".zip")
     build(archive)
     print(archive)

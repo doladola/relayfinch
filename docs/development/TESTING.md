@@ -18,7 +18,15 @@ Windows 原生 Codex CLI `0.180.0-alpha.5.1` 实测结果如下。
 
 解压仅作对照。清单要带 Agent Plugins 的 `$schema`，本次去掉它后安装报 `missing plugin.json`。
 
-**Windows 桌面端待验证。** 记录客户端版本、是否提供本地 ZIP 导入入口、导入后能否找到 `rf-zip-probe` 和 `zip-check`、能否从客户端卸载。若入口涉及上传或发布，单独记录，不能算作本地直装。即使 Skill 安装成功，仍需另验本机 MCP 可执行文件能否随包启动。
+**Windows 桌面端 Skill 已验证。** 用户截图记录的路径为设置 → 外挂程序 → 浏览目录（本机）→ 新增，上传 ZIP 后点击连接。`rf-zip-probe` 0.1.0 已安装，客户端读取 `zip-check` 后返回 `RF_ZIP_OK`。用户无需解压或手动注册 Marketplace。界面无法确认是否经云端传输或创建私有副本。客户端版本、卸载和纯离线安装仍未验证。
+
+### Windows ZIP 内的原生 MCP 程序
+
+运行 `.venv/Scripts/python.exe -I -B scripts/probe_plugin_zip.py --mcp`，生成独立的 `dist/rf-mcp-probe-windows-amd64.zip`。仅含根目录的 `plugin.json`、`mcp.json` 和 `bin/rf-mcp-probe.exe`。无 Skill、网络访问或派发能力。每次构建产生新的校验码，同名旧包的结果不能用于本次验收。
+
+1. 脚本将 ZIP 解压到含中文和空格的临时目录，从其他工作目录启动程序，检查握手、唯一工具、未知工具拒绝及校验码。另在 Windows Codex CLI 0.180.0-alpha.5.1 临时 Home 中对照测试，同包解压注册本地 Marketplace 后，App Server 按原始相对路径发现工具，调用结果匹配。未改写清单或绑定缓存路径。
+2. 桌面端用相同入口直接导入新 ZIP，连接并在新对话中仅调用一次无参数工具 `rf_zip_ping`。记录客户端版本、工具名和原始回执。若只看到安装成功，仍不能判为工具可用。
+3. 在对话外比较回执与 `dist/rf-mcp-probe-windows-amd64.expected.txt`。不要提前提供校验码。找不到工具时记录原始错误，不手动执行程序或调整缓存。卸载另行验证。
 
 ## Windows Worker 离线测试
 
