@@ -134,7 +134,15 @@ def build_mcp(dist):
         server = json.loads((installed / "mcp.json").read_bytes())["mcpServers"][name]
         verify_stdio(installed / server["command"], root, proof)
         target = dist / archive.name
-        archive.replace(target)
+        # Moving from TemporaryDirectory preserves its private Windows ACL.
+        # Stage beside the target to inherit dist permissions before replacement.
+        with tempfile.NamedTemporaryFile(dir=dist, delete=False) as output:
+            staged = Path(output.name)
+        try:
+            shutil.copyfile(archive, staged)
+            staged.replace(target)
+        finally:
+            staged.unlink(missing_ok=True)
         target.with_suffix(".expected.txt").write_text("RF_MCP_OK " + proof, encoding="ascii")
         print(target, "stdio verified")
 
