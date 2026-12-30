@@ -75,6 +75,10 @@ func (c *connection) selfCheckTool(ctx context.Context, r *mcp.CallToolRequest, 
 }
 
 func runSelfCheck(parent context.Context, program, dir, stateRoot string) (report obj, err error) {
+	return checkCoreVersion(parent, program, dir, stateRoot, pluginVersion)
+}
+
+func checkCoreVersion(parent context.Context, program, dir, stateRoot, version string) (report obj, err error) {
 	if err := parent.Err(); err != nil {
 		return nil, selfCheckContextError(parent)
 	}
@@ -137,7 +141,7 @@ func runSelfCheck(parent context.Context, program, dir, stateRoot string) (repor
 			return nil, errors.New("self_check_wait_failed")
 		}
 	}
-	return classifySelfCheckResult(cmd.ProcessState.ExitCode(), stdout, stderr)
+	return classifySelfCheckResult(cmd.ProcessState.ExitCode(), stdout, stderr, version)
 }
 
 func containCommand(c *exec.Cmd) (stop func(), err error) {
@@ -273,13 +277,13 @@ func decodeStrictSelfCheckJSON(data []byte, out any) error {
 }
 
 // Never forward raw child output, command evidence, or arbitrary error strings.
-func classifySelfCheckResult(code int, stdout, stderr *cappedOutput) (obj, error) {
+func classifySelfCheckResult(code int, stdout, stderr *cappedOutput, version string) (obj, error) {
 	invalid := errors.New("invalid_self_check_report")
 	if stdout.overflow {
 		return nil, invalid
 	}
 	checks := obj{}
-	report := obj{"passed": false, "version": pluginVersion, "exit_code": code, "checks": checks}
+	report := obj{"passed": false, "version": version, "exit_code": code, "checks": checks}
 	if code == selfCheckExitRuntimeError {
 		if stdout.buf.Len() != 0 {
 			return nil, invalid
@@ -299,7 +303,7 @@ func classifySelfCheckResult(code int, stdout, stderr *cappedOutput) (obj, error
 	var wire selfCheckWire
 	if (code != selfCheckExitPassed && code != selfCheckExitBoundaryFailure) ||
 		decodeStrictSelfCheckJSON(stdout.buf.Bytes(), &wire) != nil ||
-		wire.Passed == nil || wire.Version == nil || *wire.Version != pluginVersion || len(wire.Checks) != 2 {
+		wire.Passed == nil || wire.Version == nil || *wire.Version != version || len(wire.Checks) != 2 {
 		return nil, invalid
 	}
 	passed := true

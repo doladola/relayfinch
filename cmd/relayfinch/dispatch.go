@@ -66,8 +66,13 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 	tool := &mcp.Tool{Name: "relayfinch_" + name, Description: description, Annotations: &mcp.ToolAnnotations{OpenWorldHint: &external, DestructiveHint: new(true)}}
 	mcp.AddTool(s, tool, func(ctx context.Context, r *mcp.CallToolRequest, in T) (result *mcp.CallToolResult, output any, err error) {
 		defer func() {
-			if recover() != nil {
-				err = errors.New("operation_unconfirmed_check_status")
+			if failure := recover(); failure != nil {
+				switch failure {
+				case "core_job_bound", "core_busy_not_accepted", "core_rolled_back_not_accepted", "core_recovery_required", "core_start_failed", "core_start_timeout":
+					err = errors.New(failure.(string))
+				default:
+					err = errors.New("operation_unconfirmed_check_status")
+				}
 			}
 		}()
 		sc, e := c.requestScope(r.Params.Meta)
@@ -80,6 +85,14 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 		}
 		deadline, cancel := context.WithTimeout(ctx, 35*time.Second)
 		defer cancel()
+		if root != "" && loadCore().installed() {
+			req := coreRequest{Action: name, Workspace: c.dir, Thread: r.Params.Meta["threadId"].(string), Scope: sc, Body: body}
+			if external {
+				req.Key = os.Getenv(key)
+			}
+			reply, err := managedCall(deadline, req)
+			return nil, reply, err
+		}
 		cmd := exec.CommandContext(deadline, must(os.Executable()), "plugin-"+name)
 		cmd.Dir = c.dir
 		for _, k := range []string{"WINDIR", "SYSTEMROOT", "USERPROFILE", "HOME", "TEMP", "TMP", "PATHEXT", "COMSPEC", "APPDATA", "LOCALAPPDATA", "USERNAME", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "GOMODCACHE", "USER", "LANG"} {

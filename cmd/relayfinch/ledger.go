@@ -106,6 +106,13 @@ func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write 
 	return reserveDebug(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, "", false)
 }
 func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm bool) (*task, bool) {
+	if root != "" && exists(corePath("state.json")) {
+		reservation := coreLock("reservation", 5*time.Second)
+		require(reservation != nil, "core_busy_not_accepted")
+		defer reservation.Close()
+		s := loadCore()
+		require(!s.Trying && (!s.installed() || s.Active.verified() == exe), "core_transition_not_accepted")
+	}
 	if mode == "off" {
 		mode = ""
 	}

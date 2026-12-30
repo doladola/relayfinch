@@ -14,6 +14,7 @@ import (
 
 // Project consent is separate from CLI grants and from per-thread task ownership.
 type projectGrant struct {
+	HostCheck                                                          string `json:",omitempty"`
 	Host, User, Directory, Provider, Endpoint, Model, Data, Permission string
 	CLI, Binary, Build, Revision                                       string
 	Checked                                                            int64
@@ -99,6 +100,7 @@ func manageProject(args []string) {
 		offlineHostCheck()
 		require(build == projectBuild(program) && localIdentity() == id, "host_changed")
 		g := projectGrant{Host: id.host, User: id.uid, Directory: id.dir, Provider: provider, Endpoint: endpoint, Model: model, Data: transferScope, Permission: args[1], CLI: program, Binary: exe, Build: build, Revision: uid(), Checked: now()}
+		g.HostCheck = hostCheck(g)
 		openDB()
 		defer db.Close()
 		setFlag(id.projectKey(), encode(g))
@@ -119,7 +121,11 @@ func verifyProject(q reader, expected string) projectGrant {
 	require(g.Permission != "", "project_authorization_required")
 	require(expected == "" || expected == g.Revision, "project_grant_changed")
 	safeProject(id.dir)
-	require(g.Binary == exe && !within(id.dir, g.CLI) && g.Build == projectBuild(g.CLI), "project_recheck_required")
+	if s := loadCore(); s.installed() {
+		require(s.Active.program() == exe && managedGrant(g, s), "project_recheck_required")
+	} else {
+		require(g.Binary == exe && !within(id.dir, g.CLI) && g.Build == projectBuild(g.CLI), "project_recheck_required")
+	}
 	return g
 }
 

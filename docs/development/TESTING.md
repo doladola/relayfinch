@@ -46,6 +46,10 @@ Windows 将 `.venv/bin/python` 换为 `.venv/Scripts/python.exe`。`scripts/ci.p
 - `test` 可复用压缩包和同一 Go 模块缓存。它在独立环境核对校验值，运行格式检查、模块校验、静态检查和默认 Go 测试。随后从当前提交生成[候选包](RELEASE.md)，解压后验证 CLI 和插件。默认清理产物，使用 `--output` 指定新的保留目录。真实服务用例显式跳过，压力开关和模型密钥不传入测试进程。
 - 离线阶段关闭 Go 模块下载和工具链自动切换，模型响应来自回环服务。工作流不设置系统防火墙。执行边界测试需要原生 CLI、可用的本机套接字和进程隔离能力。宿主不支持时保留失败结果，按[环境排查指南](VALIDATION.md)定位，不放宽权限。
 
+## 独立 Core 回归
+
+运行 `go test -count=1 -v -run '^TestCore' ./cmd/relayfinch`。用合成归档和模拟 GitHub 回执验证 main 来源、提交和摘要。临时 Home 下测试伪造端点、跨作用域请求、空闲边界、许可延续与拒绝。TestCoreProcess 在能独立启动的主机上保持两个 MCP 客户端连接，跨多次升级、失败、恢复和回滚检查实际运行身份。在绑定退出的 Windows Job 中验证拒绝启动，不能把此分支当作成功脱离宿主的证据。
+
 ## 跨版本升级与回滚
 
 从包含完整历史的仓库运行 `.venv/bin/python -I -B scripts/upgrade.py`（Windows 用 `.venv/Scripts/python.exe`）。需要已缓存的 Go 模块和原生 Codex。脚本从 Git 提交 `5ef26bf0b20ade5653a55d1a09b2eb4a17cfc577` 提取 0.2.2 本地候选源码，用其构建脚本生成旧包。独立运行时构建当前工作区，CI 则传入已解压的候选市场。缺少基线或候选版本未递增都会失败。
