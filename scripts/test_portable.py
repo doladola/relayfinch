@@ -25,8 +25,10 @@ class Portable(unittest.TestCase):
             try:
                 directory.cleanup()
                 return
-            except PermissionError as error:
-                if getattr(error, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+            except OSError as error:
+                # A helper writing .tmp/plugins-clone during removal also
+                # produces ERROR_DIR_NOT_EMPTY, which isn't a PermissionError.
+                if getattr(error, "winerror", None) not in (5, 32, 145) or time.monotonic() >= deadline:
                     raise
                 time.sleep(delay)
                 delay = min(delay * 2, 2)
@@ -192,6 +194,10 @@ class Portable(unittest.TestCase):
                 self.check_codex(Path(cli), env, work, home, plugin, app)
 
     def check_codex(self, cli, env, work, home, plugin, app):
+        # Keep background catalog refreshes offline even in nested App Servers
+        # that only inherit the disposable HOME, not Git environment options.
+        (home / ".gitconfig").write_text(
+            '[protocol]\n    allow = never\n[protocol "file"]\n    allow = always\n', encoding="utf8")
         # A closed loopback fixture makes a synthetic turn indexable without a model.
         config = runpy.run_path(str(Path(__file__).resolve().parents[1] / "test_plugin.py"))["CONFIG"]
         codex = home / "codex"
@@ -203,7 +209,7 @@ class Portable(unittest.TestCase):
         catalog.write_text(json.dumps({"name": "rf-test", "plugins": [{"name": "relayfinch",
             "source": {"source": "local", "path": "./plugins/relayfinch"}}]}))
         shutil.copytree(plugin, market / "plugins/relayfinch")
-        isolated = dict(env, CODEX_HOME=str(codex), CODEX_SQLITE_HOME=str(codex),
+        isolated = dict(env, CODEX_HOME=str(codex), CODEX_SQLITE_HOME=str(codex), GIT_ALLOW_PROTOCOL="file",
                         PATH=str(app) + os.pathsep + str(cli.parent))
         for args in (["marketplace", "add", market], ["add", "relayfinch@rf-test"]):
             subprocess.run([cli, "plugin", *args, "--json"], cwd=home, env=isolated,
