@@ -361,6 +361,12 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
+    def test_zip_mcp_fixture_is_separate(self):
+        fixture = "scripts/testdata/mcp-probe/main.go"
+        self.assertIn(fixture, (ROOT / GUIDE).read_text(encoding="utf8"))
+        self.assertTrue((ROOT / fixture).is_file())
+        self.assertIn("--mcp", (ROOT / "scripts/probe_plugin_zip.py").read_text(encoding="utf8"))
+
     def test_zip_probe_has_only_manifest_and_skill(self):
         import json
         from zipfile import ZipFile
