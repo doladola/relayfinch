@@ -16,7 +16,15 @@
 
 在目标项目的新对话调用 `relayfinch_probe`，检查实际目录、版本、会话和许可。工具列表、探测和状态查询不会启动常驻服务；服务离线时，查询需要从 PATH 找到已初始化的主程序。执行类工具在连接被拒绝时尝试启动一次。若宿主给子进程设置了随宿主退出而终止的 Windows Job，主程序拒绝自动启动。请先从独立终端手动运行 relayfinch serve，并保留该终端。使用自定义端口时可先手动启动。所有任务结束且空闲十分钟后服务退出。
 
-**外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。主程序进程需能读取 OPENCODE_API_KEY，若客户端未传递该环境变量，请在具备凭证的环境中手动启动服务。不要向对话粘贴密钥。
+**外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。不要向对话粘贴密钥。
+
+### 0.3.1 凭证诊断
+
+Windows 主程序按进程、当前用户、系统的顺序读取 `OPENCODE_API_KEY`，跳过缺失或全空白的值。读取失败时停止查找，避免悄悄换用另一个账户。Linux 使用进程环境。插件不再向主程序转发密钥。
+
+调用 `relayfinch_probe` 可查看 `key_present` 和 `key_source`（`process`、`user`、`machine`、`missing`、`read_error`）。`service_online=false` 表示本次使用一次性查询。凭证存在不能证明它有效，也不会自动授予项目许可。
+
+若来源为 `process`，请在更新环境后从新终端重启手动启动的服务。否则持久变量的变更在下次探测或新派发时生效，已有任务不受影响。升级时请同时更新主程序与插件，避免旧插件转发已有的进程变量。
 
 若工具明确返回未派发，主控可继续自行开发。若调用后超时或回执未知，请在原会话、原项目用 `relayfinch_status` 按原 request_id 核对，不要换 ID 重发。
 

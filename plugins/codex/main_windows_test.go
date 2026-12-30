@@ -12,6 +12,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func TestCredentialNotForwarded(t *testing.T) {
+	t.Setenv("OPENCODE_API_KEY", "synthetic-adapter-secret")
+	for _, entry := range programEnv() {
+		if strings.HasPrefix(strings.ToUpper(entry), "OPENCODE_API_KEY=") {
+			t.Fatal("adapter forwarded provider credential")
+		}
+	}
+}
+
 func TestNoReplay(t *testing.T) {
 	for _, valid := range []bool{true, false} {
 		var posts atomic.Int32
