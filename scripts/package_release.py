@@ -85,7 +85,7 @@ def package(tmp, output, runtime=None):
             "go": subprocess.check_output(["go", "version"], text=True).strip()}
     third_party = notices(src)
     plugin = tmp / "plugin"
-    subprocess.run([*PY, "build_plugin.py", SYSTEM, plugin / "market"], cwd=src, check=True)
+    subprocess.run([*PY, "build_plugin.py", SYSTEM, plugin / "market", "--archive-commit", revision], cwd=src, check=True)
     shutil.copy2(src / "build_plugin.py", plugin)
     market_digest = None
     if SYSTEM == "windows":

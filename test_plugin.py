@@ -296,10 +296,17 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
 
         scopes = set()
         ids = []
+        binary = Path(installed["installedPath"]) / "bin" / ("relayfinch.exe" if os.name == "nt" else "relayfinch")
+        with binary.open("rb") as program:
+            expected_sha = hashlib.file_digest(program, "sha256").hexdigest()
         for work in (a, a, b):
             tid = start(work)
             ids.append(tid)
             info = call(tid, "probe")
+            assert info["build"]["sha256"] == expected_sha
+            if packaged:
+                assert info["build"]["commit"] == json.loads((source.parent / "BUILD.json").read_text())["commit"]
+                assert info["build"]["dirty"] is False
             expected = json.dumps([info["host"], info["uid"], tid, info["workspace"]],
                                   ensure_ascii=False, separators=(",", ":")).encode()
             assert hashlib.sha256(expected).hexdigest() == info["scope"]
@@ -342,7 +349,6 @@ def exercise(base, market, fixture, portable, approval, previous, check_consent,
         assert not call(ids[0], "status")["tasks"]
         assert turn(a)["scope"] == owner
         assert fixture.posts == 6
-        binary = Path(installed["installedPath"]) / "bin" / ("relayfinch.exe" if os.name == "nt" else "relayfinch")
         check_reconnect(binary, env, a, ids[0], owner, approval)
         if approval:
             ledger = base / ".relayfinch/ledger.sqlite"
