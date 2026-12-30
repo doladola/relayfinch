@@ -72,6 +72,8 @@ func (ep coreEndpoint) call(ctx context.Context, req coreRequest) (reply coreRep
 		return reply, errors.New("core_unavailable")
 	}
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	if deadline, ok := ctx.Deadline(); ok {
 		conn.SetDeadline(deadline)
 	}

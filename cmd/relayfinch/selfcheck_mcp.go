@@ -70,6 +70,19 @@ func (c *connection) selfCheckTool(ctx context.Context, r *mcp.CallToolRequest, 
 		return nil, nil, errors.New("self_check_busy")
 	}
 	defer selfCheckRunning.Store(false)
+	if s := loadCore(); s.installed() {
+		lock := coreLock("update", 0)
+		if lock == nil {
+			return nil, nil, errors.New("core_update_in_progress")
+		}
+		defer lock.Close()
+		s = loadCore()
+		if s.Trying {
+			return nil, nil, errors.New("core_recovery_required")
+		}
+		report, err := checkCoreVersion(ctx, s.Active.verified(), c.dir, c.home, s.Active.Version)
+		return nil, report, err
+	}
 	report, err := runSelfCheck(ctx, exe, c.dir, c.home)
 	return nil, report, err
 }

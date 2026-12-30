@@ -30,6 +30,7 @@ func coreStatus() obj {
 	s := loadCore()
 	n, known := coreActivity()
 	info := obj{"installed": s.installed(), "active": s.Active, "previous": s.Previous, "candidate": s.Candidate, "switch_pending": s.Trying, "activity_known": known, "running": false}
+	info["host_job_bound"] = boundCoreJob()
 	if known {
 		info["active_tasks"] = n
 	}
@@ -222,7 +223,12 @@ func readyCore(ctx context.Context, s coreState, dir string) (ep coreEndpoint) {
 			panic("core_rolled_back_not_accepted")
 		}
 	}()
-	return ensureCore(ctx, s.Active.verified(), dir)
+	ep = ensureCore(ctx, s.Active.verified(), dir)
+	health, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	reply, err := ep.call(health, coreRequest{Action: "ping"})
+	require(err == nil && string(reply.Data) == "true" && ep.Build.Commit != nil && *ep.Build.Commit == s.Active.Commit, "core_health_failed")
+	return ep
 }
 
 func managerRoot() {
