@@ -126,6 +126,7 @@
 | --- | --- | --- |
 | `scripts/worker-test.ps1` | Windows Worker 离线工具入口，限制 `go`、`gofmt`、`python`、`uv` 的查找、缓存和隔离环境。 | `AGENTS.md`、`docs/development/TESTING.md`、手工与 `test_worker_tools.py`。 |
 | `scripts/test-issue.ps1` | PowerShell Issue 工作流回归，使用临时 Git 仓库和模拟 GitHub。 | `.github/workflows/offline.yml`、手工。 |
+| `scripts/probe_plugin_zip.py` | 生成仅含 Skill 的测试 ZIP，在临时 Codex Home 比较 CLI 直装与解压安装。 | 手工实验，不随产品发布。 |
 | `scripts/test_repository.py` | 核对本指南固定格式清单（关键目录与脚本等双向漂移、关键根文件存在）、入口直链、相对链接和示例命令路径；不记录全树快照。 | `unittest discover`、CI、手工。 |
 | `scripts/test_worker_tools.py`、`scripts/test_dev.py`、`scripts/test_resume.py`、`scripts/test_metrics.py`、`scripts/test_wait_ci.py` | Worker 入口、开发预检与项目环境、恢复证据、指标和 CI 等待的离线测试。 | `unittest discover -s scripts`、CI、定向测试。 |
 | `scripts/test_recover.py`、`scripts/test_windows_setup.py`、`scripts/test_release.py`、`scripts/test_embedded.py` | 恢复、Windows 安装、发布提升与回滚、嵌入运行时和打包的离线测试。 | `unittest discover -s scripts`、CI、定向测试。 |

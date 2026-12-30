@@ -2,6 +2,22 @@
 
 先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、uv 和原生 Codex CLI；新克隆没有项目解释器时先运行 `uv sync` 创建项目 `.venv`，仅在本机已有 Python 3.12.12 且 uv 缓存可用时使用离线命令 `uv sync --offline --no-python-downloads`（普通本地同步不要设置 `UV_NO_CONFIG`；通过 `worker-test.ps1 uv` 同步时需显式传入 `.python-version` 的值）。文档中的项目解释器路径为 Linux 的 `.venv/bin/python`；Windows 使用 `.venv/Scripts/python.exe`，或通过 `./scripts/worker-test.ps1 python`（入口自动附加 `-I -B`）。
 
+## Windows 插件 ZIP 实验（#76）
+
+在仓库根目录运行 `.venv/Scripts/python.exe -I -B scripts/probe_plugin_zip.py`。输出 `dist/rf-zip-probe.zip`，仅含根清单和一个返回 `RF_ZIP_OK` 的 Skill。每种安装方式各用一个临时 Codex Home，不启动模型、MCP 或 RelayFinch。脚本退出 0 表示实验完成，直装是否成功看 `direct verified` 或 `direct ZIP rejected by CLI`。
+
+Windows 原生 Codex CLI `0.180.0-alpha.5.1` 实测结果如下。
+
+| 入口 | 结果 |
+| --- | --- |
+| `codex plugin add <ZIP>` | 退出 1，要求指定 Marketplace |
+| `codex plugin marketplace add <ZIP>` | 退出 1，本地来源必须是目录 |
+| 同包解压至临时 Marketplace，再按插件 ID 安装 | 退出 0，核对插件 ID、安装位置和 Skill 字节内容通过 |
+
+解压仅作对照。清单要带 Agent Plugins 的 `$schema`，本次去掉它后安装报 `missing plugin.json`。
+
+**Windows 桌面端待验证。** 记录客户端版本、是否提供本地 ZIP 导入入口、导入后能否找到 `rf-zip-probe` 和 `zip-check`、能否从客户端卸载。若入口涉及上传或发布，单独记录，不能算作本地直装。即使 Skill 安装成功，仍需另验本机 MCP 可执行文件能否随包启动。
+
 ## Windows Worker 离线测试
 
 在仓库根目录用 PowerShell 7 运行[测试入口](../../scripts/worker-test.ps1)。派发时按改动替换文件、包和用例名。Worker 负责定向验证，主控独立复验，完整回归仍交给 CI。

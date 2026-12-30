@@ -361,6 +361,21 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
+    def test_zip_probe_has_only_manifest_and_skill(self):
+        import json
+        from zipfile import ZipFile
+
+        probe = runpy.run_path(str(ROOT / "scripts/probe_plugin_zip.py"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.zip"
+            probe["build"](path)
+            with ZipFile(path) as archive:
+                self.assertCountEqual(archive.namelist(), ["plugin.json", "skills/zip-check/SKILL.md"])
+                manifest = json.loads(archive.read("plugin.json"))
+                self.assertEqual(manifest["name"], "rf-zip-probe")
+                self.assertIn("$schema", manifest)
+                self.assertIn(b"RF_ZIP_OK", archive.read("skills/zip-check/SKILL.md"))
+
     def test_build_identity_handoff(self):
         guide = (ROOT / GUIDE).read_text(encoding="utf8")
         for marker, files in [
