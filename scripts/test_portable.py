@@ -15,11 +15,28 @@ import runpy
 
 
 class Portable(unittest.TestCase):
+    @staticmethod
+    def cleanup_fixture(directory):
+        # App Server helpers can briefly retain handles after the parent exits.
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                directory.cleanup()
+                return
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.2)
+
     @unittest.skipUnless(os.environ.get("RF_ARTIFACTS"), "requires native artifacts")
     def test_artifacts(self):
         output = Path(os.environ["RF_ARTIFACTS"]).resolve()
-        with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-            base = Path(tmp)
+        directory = tempfile.TemporaryDirectory(dir=output.parent)
+        self.addCleanup(self.cleanup_fixture, directory)
+        self.exercise_artifacts(output, Path(directory.name))
+
+    def exercise_artifacts(self, output, base):
+        with self.subTest(platform=os.name):
             (base / ".git").mkdir()
             home, app, work = (base / name for name in ("home", "应用 A", "project"))
             for directory in (home, app, work):
