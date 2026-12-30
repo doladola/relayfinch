@@ -63,7 +63,8 @@ func (t *task) supervise(prompt string) {
 	} else {
 		t.Timing = newPhaseTiming(time.Now())
 		if t.DebugMode != "" {
-			t.trace = &debugTrace{Mode: t.DebugMode, start: time.Now()}
+			t.trace = newDebugTrace(t.DebugMode, t.Created)
+			t.trace.captureDeclared(t.Permission)
 		}
 	}
 	defer func() {
@@ -131,6 +132,7 @@ func (t *task) supervise(prompt string) {
 	debug(encode(obj{"model": res["model"], "provider": res["modelProvider"], "cwd": res["cwd"], "sandbox": res["sandbox"]}))
 	mode := strings.ReplaceAll(strings.ToLower(str(sub(res, "sandbox"), "type")), "-", "")
 	require(sub(res, "sandbox")["networkAccess"] != true && id != "" && (t.Thread == "" || t.Thread == id) && str(res, "model") == model && str(res, "modelProvider") == provider && sameDir(str(res, "cwd"), workspace) && mode == strings.ReplaceAll(t.Permission, "-", "") && res["approvalPolicy"] == "never", "worker_mismatch")
+	t.trace.runtime(res)
 	require(flag(db, "disabled") == "" && flag(db, "pause") == "", "dispatch_paused")
 	if t.Project != "" {
 		require(projectPermission(db, localIdentity()).Revision == t.Project, "project_grant_changed")
