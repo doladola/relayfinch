@@ -5,7 +5,7 @@
 选择当前平台的 `relayfinch-<版本>-windows-amd64.exe` 或 `relayfinch-<版本>-linux-amd64`，对照 SHA256SUMS 校验。放进个人可写、其他用户不能改写的独立目录。目录应在项目之外，路径尽量短。Windows 重命名为 `relayfinch.exe`，Linux 重命名为 `relayfinch` 并添加执行权限。请保留项目开发所用的原生 Codex CLI。
 
 1. 在该目录运行 `relayfinch.exe init`（Linux 用 `./relayfinch init`）。首次生成 `relayfinch.yaml` 和 `config/` 中的 YAML 默认值。数据、任务历史和运行文件在程序旁的 `data/`，请勿分享整个安装目录。
-2. Windows 可选运行 `relayfinch.exe install`，只添加当前目录到用户 PATH。新建登录会话后检查命令是否指向此版本。已有 PATH 项会保留，无需管理员权限。
+2. Windows 要使用按需启动，请在安装目录执行一次 `.\relayfinch.exe install`。从 0.3.1 或更早版本升级时，即使 PATH 已配置也要执行一次，并更新独立插件 ZIP。看到 `server_registered=true` 表示已注册当前用户的按需任务。它没有开机、登录或定时触发器，不要求管理员权限。`changed` 表示用户 PATH 是否变更，若有变更请在新登录会话检查命令指向。
 3. 直接运行主程序或使用 `relayfinch serve` 可手动启动。默认监听 `127.0.0.1:8765`，仅适用于可信本机环境。当前没有本机调用者身份认证，同机其他进程可能访问接口。不要转发端口或部署到多人共享主机。端口冲突时检查占用者或同步调整主程序 `relayfinch.yaml` 和插件包内 `adapter.yaml` 的 `port`，不要直接改客户端缓存。
 
 ## 安装 Windows Codex 插件
@@ -14,7 +14,18 @@
 
 桌面端可能从插件缓存启动适配器。此时需能从 PATH 找到原生 codex.exe，且当前对话已进入本地 Codex 索引。适配器仅按当前会话 ID 查询目录信息。若提示 codex_workspace_unverified_not_dispatched，请核对原生 CLI、会话所属主机和索引，勿把插件目录当作项目。
 
-在目标项目的新对话调用 `relayfinch_probe`，检查实际目录、版本、会话和许可。工具列表、探测和状态查询不会启动常驻服务；服务离线时，查询需要从 PATH 找到已初始化的主程序。执行类工具在连接被拒绝时尝试启动一次。若宿主给子进程设置了随宿主退出而终止的 Windows Job，主程序拒绝自动启动。请先从独立终端手动运行 relayfinch serve，并保留该终端。使用自定义端口时可先手动启动。所有任务结束且空闲十分钟后服务退出。
+在目标项目的新对话调用 `relayfinch_probe`，检查实际目录、版本、会话和许可。工具列表、探测和状态查询不会启动服务，离线查询需要从 PATH 找到已初始化的主程序。执行类工具遇到连接被拒绝时请求启动一次。服务不依赖 Codex 会话，任务结束且连续空闲十分钟后退出。
+
+### 手动管理服务
+
+| 命令 | 结果 |
+| --- | --- |
+| `relayfinch server status` | 只读查看 running、PID 和地址。离线时 PID 为 0。 |
+| `relayfinch server start` | 后台启动，通过健康检查后返回。已运行时复用原进程。 |
+| `relayfinch server stop` | 等待停止。仍可使用旧命令 `relayfinch stop`。 |
+| `relayfinch server restart` | 先安全停止，再启动。任务活动、派发未决或状态不明时拒绝停服。 |
+
+遇到 `server_registration_required`，在安装目录重新执行安装命令。若系统策略限制任务计划程序，可在普通独立终端使用 `relayfinch serve` 前台运行。插件启动失败后，同一插件进程 30 秒内不再启动，已经恢复的服务随时可连接。不要让主控反复尝试修复。
 
 **外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。不要向对话粘贴密钥。
 
@@ -33,4 +44,4 @@ Windows 主程序按进程、当前用户、系统的顺序读取 `OPENCODE_API_
 - 从 0.2 迁移前检查旧任务、收取结果并停止旧 Core，按旧版手册撤销此前启用的 Hook，使用客户端停用重名旧插件。将旧目录和用户目录下的 `.relayfinch` 留作备份。新目录不会读取旧版授权和账本。无需清理全局插件缓存。
 - 同目录升级时执行 `relayfinch stop`。有活动任务、未决派发或账本无法确认时不会正常停服。确认服务和正在操作该程序的命令已退出，再替换同名二进制。保留配置、许可和历史，不需要关闭 Codex 会话。若替换失败，重新下载后再试。适配器变更时才单独更新 ZIP。
 - 如配置或账本不兼容，先备份，再决定是否移走对应配置文件或整个数据目录。重置数据会失去历史和授权。程序不会自动迁移旧账本。
-- 卸载时先停服。若注册过 PATH，在原目录运行 `relayfinch uninstall` 后再移走目录；只撤销有本程序记录的路径。桌面插件单独卸载。删除整个安装目录会一并删除其中的数据。
+- 卸载或移动目录前先停服，再在原目录运行 `relayfinch uninstall`。它只注销收据和任务定义均匹配的按需任务，撤销本程序添加的 PATH 项。直接删除目录可能留下系统注册项。桌面插件单独卸载。删除安装目录会一并删除其中的数据。

@@ -17,16 +17,21 @@ import runpy
 class Portable(unittest.TestCase):
     @staticmethod
     def cleanup_fixture(directory):
-        # App Server helpers can briefly retain handles after the parent exits.
-        deadline = time.monotonic() + 10
+        # On Windows, App Server helpers can retain CODEX_HOME beyond 10s
+        # after the parent exits. Bound cleanup separately from service startup.
+        deadline = time.monotonic() + 60
+        delay = .2
         while True:
             try:
                 directory.cleanup()
                 return
-            except PermissionError as error:
-                if getattr(error, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+            except OSError as error:
+                # A helper writing .tmp/plugins-clone during removal also
+                # produces ERROR_DIR_NOT_EMPTY, which isn't a PermissionError.
+                if getattr(error, "winerror", None) not in (5, 32, 145) or time.monotonic() >= deadline:
                     raise
-                time.sleep(.2)
+                time.sleep(delay)
+                delay = min(delay * 2, 2)
 
     @unittest.skipUnless(os.environ.get("RF_ARTIFACTS"), "requires native artifacts")
     def test_artifacts(self):
@@ -58,7 +63,21 @@ class Portable(unittest.TestCase):
                 self.assertEqual(config.read_text(), f"port: {port}\n")
                 sock.listen()
                 self.assertIn("port_in_use", subprocess.run([exe, "serve"], **opts).stderr)
+            def server(action):
+                result = subprocess.run([exe, "server", action], **opts)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(result.stdout)
+
+            self.assertFalse(server("status")["running"])
+            self.assertFalse((app / "data").exists())
             if not win:
+                try:
+                    pid = server("start")["pid"]
+                    self.assertGreater(pid, 0)
+                    self.assertEqual(server("start")["pid"], pid)
+                    self.assertNotEqual(server("restart")["pid"], pid)
+                finally:
+                    self.assertFalse(server("stop")["running"])
                 return
             # A disposable USERPROFILE does not isolate HKCU. Test the release
             # executable with a process key, then replace only registry I/O
@@ -126,6 +145,7 @@ class Portable(unittest.TestCase):
             if bound:
                 rejected = subprocess.run([exe, "serve-detached"], **opts)
                 self.assertIn("core_job_bound", rejected.stderr)
+                self.assertIn("server_registration_required_not_dispatched", str(call("run", args)))
                 manual = subprocess.Popen([exe, "serve"], cwd=work, env=env)
                 for _ in range(100):
                     with socket.socket() as client:
@@ -174,6 +194,10 @@ class Portable(unittest.TestCase):
                 self.check_codex(Path(cli), env, work, home, plugin, app)
 
     def check_codex(self, cli, env, work, home, plugin, app):
+        # Keep background catalog refreshes offline even in nested App Servers
+        # that only inherit the disposable HOME, not Git environment options.
+        (home / ".gitconfig").write_text(
+            '[protocol]\n    allow = never\n[protocol "file"]\n    allow = always\n', encoding="utf8")
         # A closed loopback fixture makes a synthetic turn indexable without a model.
         config = runpy.run_path(str(Path(__file__).resolve().parents[1] / "test_plugin.py"))["CONFIG"]
         codex = home / "codex"
@@ -185,7 +209,7 @@ class Portable(unittest.TestCase):
         catalog.write_text(json.dumps({"name": "rf-test", "plugins": [{"name": "relayfinch",
             "source": {"source": "local", "path": "./plugins/relayfinch"}}]}))
         shutil.copytree(plugin, market / "plugins/relayfinch")
-        isolated = dict(env, CODEX_HOME=str(codex), CODEX_SQLITE_HOME=str(codex),
+        isolated = dict(env, CODEX_HOME=str(codex), CODEX_SQLITE_HOME=str(codex), GIT_ALLOW_PROTOCOL="file",
                         PATH=str(app) + os.pathsep + str(cli.parent))
         for args in (["marketplace", "add", market], ["add", "relayfinch@rf-test"]):
             subprocess.run([cli, "plugin", *args, "--json"], cwd=home, env=isolated,

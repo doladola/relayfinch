@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -57,19 +58,58 @@ func (a adapter) program() string {
 	return ""
 }
 
-func (a adapter) launch() error {
+type startupGate struct {
+	sync.Mutex
+	last    time.Time
+	failure error
+}
+
+var startup startupGate
+
+// Only offline execution calls reach the gate. A healthy server always wins.
+func (g *startupGate) attempt(since time.Time, launch func() error) error {
+	g.Lock()
+	defer g.Unlock()
+	if g.failure != nil && time.Since(g.last) < 30*time.Second {
+		return g.failure
+	}
+	if g.last.After(since) {
+		return g.failure
+	}
+	g.failure = launch()
+	g.last = time.Now()
+	return g.failure
+}
+
+func (a adapter) launch(ctx context.Context) error {
 	program := a.program()
 	if program == "" {
 		return unavailable
 	}
-	cmd := exec.Command(program, "serve-detached")
+	cmd := exec.CommandContext(ctx, program, "server", "start")
 	cmd.Dir = filepath.Dir(program)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
 	cmd.Env = programEnv()
-	if cmd.Start() != nil {
-		return unavailable
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, err := cmd.Output()
+	if err != nil {
+		var failure struct{ Error string }
+		if json.Unmarshal(stderr.Bytes(), &failure) == nil {
+			switch failure.Error {
+			case "server_registration_required", "server_registration_mismatch", "scheduler_unavailable", "scheduler_not_ready", "scheduler_launch_failed", "server_control_busy", "server_start_timeout", "port_conflict", "invalid_port", "server_unreachable":
+				return errors.New(failure.Error + "_not_dispatched")
+			}
+		}
+		return errors.New("server_launch_failed_not_dispatched")
 	}
-	go cmd.Wait()
+	var state struct {
+		Running bool
+		Address string
+	}
+	if json.Unmarshal(data, &state) != nil || !state.Running || state.Address != a.addr {
+		return errors.New("server_address_mismatch_not_dispatched")
+	}
 	return nil
 }
 
@@ -86,7 +126,8 @@ func programEnv() []string {
 // Never follow redirects or use an environment proxy. Pin the POST to the
 // checked connection: a new listener must not inherit an in-flight request.
 func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	since := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	started := false
 	for {
@@ -114,20 +155,13 @@ func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
 			}
 			return client, nil
 		}
-		if !errors.Is(err, windows.WSAECONNREFUSED) || read {
+		if !errors.Is(err, windows.WSAECONNREFUSED) || read || started {
 			return nil, unavailable
 		}
-		if !started {
-			if err := a.launch(); err != nil {
-				return nil, err
-			}
-			started = true
+		if err := startup.attempt(since, func() error { return a.launch(ctx) }); err != nil {
+			return nil, err
 		}
-		select {
-		case <-ctx.Done():
-			return nil, unavailable
-		case <-time.After(100 * time.Millisecond):
-		}
+		started = true
 	}
 }
 

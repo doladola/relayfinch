@@ -26,6 +26,30 @@ func TestPortableStop(t *testing.T) {
 		t.Fatal("idle transition")
 	}
 }
+
+func TestServerRefusesUnsafeStop(t *testing.T) {
+	coreFixture(t)
+	s := &portableService{active: 1, stop: make(chan struct{})}
+	server := httptest.NewServer(s)
+	defer server.Close()
+	addr := server.Listener.Addr().String()
+	expectPanic(t, "server_busy_or_uncertain", func() { serverPID(addr, true) })
+	if serverPID(addr, false) != os.Getpid() {
+		t.Fatal("busy server stopped")
+	}
+
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("sent stop to unknown listener")
+		}
+		w.Header().Set("RelayFinch", "1")
+		w.Header().Set("RelayFinch-Installation", "another")
+		w.Header().Set("RelayFinch-Pid", "42")
+		w.Write([]byte(`{"service":"relayfinch","protocol":1}`))
+	}))
+	defer foreign.Close()
+	expectPanic(t, "port_conflict", func() { serverPID(foreign.Listener.Addr().String(), true) })
+}
 func TestPortableRejectForeignOrigin(t *testing.T) {
 	coreFixture(t)
 	svc := &portableService{stop: make(chan struct{})}

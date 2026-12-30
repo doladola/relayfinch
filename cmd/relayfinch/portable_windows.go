@@ -8,6 +8,10 @@ import (
 	"strings"
 )
 
+const connectionRefused = windows.WSAECONNREFUSED
+
+func installationID() string { return digest(strings.ToLower(exe)) }
+
 func lockUser() func() {
 	name := must(windows.UTF16PtrFromString("Global\\RelayFinch-" + localIdentity().uid))
 	handle, err := windows.CreateMutex(nil, false, name)
@@ -20,9 +24,7 @@ func lockUser() func() {
 	return func() { windows.CloseHandle(handle) }
 }
 
-func init() { editPath = updateUserPath }
-
-func updateUserPath(add bool, dir string) {
+func updateUserPath(add bool, dir string) bool {
 	require(!strings.ContainsAny(dir, ";%"), "invalid_install_path")
 	k := must(registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE))
 	defer k.Close()
@@ -36,8 +38,7 @@ func updateUserPath(add bool, dir string) {
 	require(kind == registry.SZ || kind == registry.EXPAND_SZ, "unsupported_path_type")
 	receipt := filepath.Join(dir, ".path-added")
 	if !add && !exists(receipt) {
-		printJSON(obj{"changed": false})
-		return
+		return false
 	}
 	if !add {
 		require(string(must(os.ReadFile(receipt))) == dir, "invalid_path_receipt")
@@ -47,8 +48,7 @@ func updateUserPath(add bool, dir string) {
 		if !add {
 			check(os.Remove(receipt))
 		}
-		printJSON(obj{"changed": false})
-		return
+		return false
 	}
 	raw = next
 	if kind == registry.SZ {
@@ -61,7 +61,7 @@ func updateUserPath(add bool, dir string) {
 	} else {
 		check(os.Remove(receipt))
 	}
-	printJSON(obj{"changed": true, "restart_client": true})
+	return true
 }
 
 func userPath(raw, dir string, add bool) string {

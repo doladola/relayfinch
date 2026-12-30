@@ -8,9 +8,24 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestStartupGate(t *testing.T) {
+	var g startupGate
+	calls := 0
+	failed := func() error { calls++; return unavailable }
+	if g.attempt(time.Now(), failed) != unavailable || g.attempt(time.Now(), failed) != unavailable || calls != 1 {
+		t.Fatal("cooldown")
+	}
+	g.last = time.Now().Add(-31 * time.Second)
+	since := time.Now()
+	if g.attempt(since, func() error { calls++; return nil }) != nil || g.attempt(since.Add(-time.Second), failed) != nil || calls != 2 {
+		t.Fatal("concurrent launch")
+	}
+}
 
 func TestCredentialNotForwarded(t *testing.T) {
 	t.Setenv("OPENCODE_API_KEY", "synthetic-adapter-secret")

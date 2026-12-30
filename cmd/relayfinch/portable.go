@@ -17,7 +17,6 @@ import (
 )
 
 var portable string
-var editPath = func(bool, string) { panic("windows_only") }
 
 type portableCall struct {
 	Workspace, Thread, Name string
@@ -33,7 +32,19 @@ func portableEntry(args []string) bool {
 	if len(args) > 0 {
 		cmd = args[0]
 	}
+	action := ""
 	switch cmd {
+	case "server":
+		require(len(args) == 2, "use_server_start_stop_restart_status")
+		switch args[1] {
+		case "start", "restart", "status", "stop":
+			action = args[1]
+		default:
+			panic("use_server_start_stop_restart_status")
+		}
+	case "stop":
+		require(len(args) == 1, "invalid_arguments")
+		action = "stop"
 	case "doctor", "run", "send":
 		prepareCredential()
 	case "serve-detached":
@@ -42,7 +53,7 @@ func portableEntry(args []string) bool {
 		cmd = "serve"
 	case "install", "uninstall":
 		require(len(args) == 1, "invalid_arguments")
-		editPath(cmd == "install", base)
+		installPortable(cmd == "install", base)
 		return true
 	case "core", "core-serve", "mcp", "upgrade", "rollback":
 		panic("portable_use_serve_or_stop")
@@ -57,7 +68,14 @@ func portableEntry(args []string) bool {
 		portableTool(&in, cmd == "portable-call")
 		return true
 	}
-	if cmd != "stop" {
+	if action != "" && action != "status" {
+		initCoreDir()
+		lock := coreLock("lifecycle", 6*time.Second)
+		require(lock != nil, "server_control_busy")
+		defer lock.Close()
+	}
+	readConfig := action == "status" || action == "stop"
+	if !readConfig {
 		for _, name := range bundleResources {
 			path := filepath.Join(resources, name)
 			if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -74,12 +92,12 @@ func portableEntry(args []string) bool {
 			}
 		}
 	}
-	if cmd != "serve" && cmd != "stop" && cmd != "init" {
+	if cmd != "serve" && action == "" && cmd != "init" {
 		return false
 	}
-	require(len(args) <= 1, "invalid_arguments")
+	require(action != "" || len(args) <= 1, "invalid_arguments")
 	path := filepath.Join(base, "relayfinch.yaml")
-	if !exists(path) && cmd != "stop" {
+	if !exists(path) && !readConfig {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 		if !os.IsExist(err) {
 			check(err)
@@ -88,16 +106,15 @@ func portableEntry(args []string) bool {
 			check(err)
 		}
 	}
-	var config struct{ Port int }
-	load(path, &config)
+	config := struct{ Port int }{8765}
+	if exists(path) {
+		config.Port = 0
+		load(path, &config)
+	}
 	require(config.Port > 0 && config.Port <= 65535, "invalid_port")
 	addr := "127.0.0.1:" + encode(config.Port)
-	if cmd == "stop" {
-		client := http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp := must(client.Post("http://"+addr+"/v1/stop", "application/json", nil))
-		defer resp.Body.Close()
-		require(resp.StatusCode == 200 && resp.Header.Get("RelayFinch") == "1", "stop_failed_or_busy")
-		printJSON(obj{"stopping": true})
+	if action != "" {
+		controlServer(action, addr)
 		return true
 	}
 	prepareResources(exe)
@@ -175,6 +192,8 @@ func (s *portableService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("RelayFinch", "1")
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method == "GET" && r.URL.Path == "/v1/health" {
+		w.Header().Set("RelayFinch-Installation", installationID())
+		w.Header().Set("RelayFinch-Pid", encode(os.Getpid()))
 		io.WriteString(w, `{"service":"relayfinch","protocol":1}`)
 		return
 	}
