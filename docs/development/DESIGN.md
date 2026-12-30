@@ -1,5 +1,7 @@
 # RelayFinch 的目标架构与讨论纪要
 
+> 0.3 主程序和插件的当前构建、通信及验收见[便携版开发说明](PORTABLE.md)。下文如涉及原安装器、恢复包或多版本管理，仅用于旧版回归。
+
 [归档议题 #56](https://github.com/doladola/relayfinch/issues/56) · [决策索引](decisions/README.md) · [当前架构](ARCHITECTURE.md) · [推进顺序](ROADMAP.md)
 
 用户希望保留熟悉的客户端和工作方式，把具体任务交给合适的模型，并能判断交付质量和实际代价。RelayFinch 管理委派的执行过程。人决定方向、重要设计、授权和核心体验，主控决定委派什么、如何拆分和使用结果，Worker 自主选择局部实现，脚本与 CI 承担可重复的检查。

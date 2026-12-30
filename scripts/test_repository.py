@@ -19,7 +19,7 @@ SCRIPT_SUFFIXES = {".py", ".ps1", ".cmd", ".bat", ".sh"}
 EXECUTABLE_LANGS = {"sh", "bash", "powershell", "pwsh"}
 MARKER = re.compile(r"<!--\s*repository-guide:([a-z-]+)\s*-->")
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)")
-TOP_LEVEL_DIRS = {"scripts", "cmd", "plugin", "resources", "docs", ".github", ".agents"}
+TOP_LEVEL_DIRS = {"scripts", "cmd", "plugins", "plugin", "resources", "docs", ".github", ".agents"}
 LOCAL_NAMES = {
     ".git", ".DS_Store", "Thumbs.db", ".vscode", ".idea", ".claude", ".cursor",
     ".fleet", ".zed", ".history", ".cache", ".pytest_cache", ".mypy_cache",
@@ -87,7 +87,7 @@ def scan_critical(root):
             if path.is_file() and path.suffix.lower() in SCRIPT_SUFFIXES
             and not is_ignored(path.name, False, patterns)
         }
-    for base in (".agents/skills", "plugin/skills"):
+    for base in (".agents/skills", "plugin/skills", "plugins/codex/skills"):
         directory = root / base
         if directory.is_dir():
             found["skills"].update(
@@ -160,7 +160,7 @@ def declared_sets(declared):
             elif ok and category == "scripts":
                 ok = not dir_hint and len(parts) == 2 and parts[0] == "scripts" and suffix in SCRIPT_SUFFIXES
             elif ok and category == "skills":
-                ok = dir_hint and len(parts) == 3 and tuple(parts[:2]) in {(".agents", "skills"), ("plugin", "skills")}
+                ok = dir_hint and "/".join(parts[:-1]) in {".agents/skills", "plugin/skills", "plugins/codex/skills"}
             elif ok and category == "workflows":
                 ok = not dir_hint and len(parts) >= 3 and tuple(parts[:2]) == (".github", "workflows")
             elif ok and category == "resources":

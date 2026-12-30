@@ -1,5 +1,7 @@
 # 运行测试
 
+> 0.3 主程序和插件的当前构建、通信及验收见[便携版开发说明](PORTABLE.md)。下文如涉及原安装器、恢复包或多版本管理，仅用于旧版回归。
+
 先阅读[开发环境说明](README.md)。请在仓库根目录运行以下命令。需要 Go 1.26、uv 和原生 Codex CLI；新克隆没有项目解释器时先运行 `uv sync` 创建项目 `.venv`，仅在本机已有 Python 3.12.12 且 uv 缓存可用时使用离线命令 `uv sync --offline --no-python-downloads`（普通本地同步不要设置 `UV_NO_CONFIG`；通过 `worker-test.ps1 uv` 同步时需显式传入 `.python-version` 的值）。文档中的项目解释器路径为 Linux 的 `.venv/bin/python`；Windows 使用 `.venv/Scripts/python.exe`，或通过 `./scripts/worker-test.ps1 python`（入口自动附加 `-I -B`）。
 
 ## Windows 插件 ZIP 实验（#76）

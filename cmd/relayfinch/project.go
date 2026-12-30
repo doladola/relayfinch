@@ -121,7 +121,9 @@ func verifyProject(q reader, expected string) projectGrant {
 	require(g.Permission != "", "project_authorization_required")
 	require(expected == "" || expected == g.Revision, "project_grant_changed")
 	safeProject(id.dir)
-	if s := loadCore(); s.installed() {
+	if portable == "yes" {
+		require(!projectChanged(g), "project_recheck_required")
+	} else if s := loadCore(); s.installed() {
 		require(s.Active.program() == exe && managedGrant(g, s), "project_recheck_required")
 	} else {
 		require(g.Binary == exe && !within(id.dir, g.CLI) && g.Build == projectBuild(g.CLI), "project_recheck_required")

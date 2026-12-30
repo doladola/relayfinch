@@ -1,0 +1,191 @@
+"""Isolated native smoke test. No real Home, model request or authorization."""
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+import runpy
+
+
+class Portable(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("RF_ARTIFACTS"), "requires native artifacts")
+    def test_artifacts(self):
+        output = Path(os.environ["RF_ARTIFACTS"]).resolve()
+        with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+            base = Path(tmp)
+            (base / ".git").mkdir()
+            home, app, work = (base / name for name in ("home", "应用 A", "project"))
+            for directory in (home, app, work):
+                directory.mkdir()
+            win = os.name == "nt"
+            exe = app / ("relayfinch.exe" if win else "relayfinch")
+            shutil.copy2(next(output.glob("*amd64" + (".exe" if win else ""))), exe)
+            env = {k: v for k, v in os.environ.items() if k.upper() in
+                   "SYSTEMROOT WINDIR PATHEXT COMSPEC TEMP TMP".split()}
+            env.update(HOME=str(home), USERPROFILE=str(home), PATH=str(app))
+            opts = dict(env=env, cwd=work, text=True, timeout=20, capture_output=True)
+            bound = json.loads(subprocess.run([exe, "init"], check=True, **opts).stdout)["bound_job"]
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+                config = app / "relayfinch.yaml"
+                config.write_text(f"port: {port}\n")
+                subprocess.run([exe, "init"], check=True, **opts)
+                self.assertEqual(config.read_text(), f"port: {port}\n")
+                sock.listen()
+                self.assertIn("port_in_use", subprocess.run([exe, "serve"], **opts).stderr)
+            if not win:
+                return
+            plugin = base / "plugin"
+            with zipfile.ZipFile(next(output.glob("*codex.zip"))) as z:
+                self.assertNotIn("relayfinch.exe", str(z.namelist()))
+                z.extractall(plugin)
+            (plugin / "adapter.yaml").write_text(config.read_text())
+            adapter = plugin / json.loads((plugin / "mcp.json").read_text())["mcpServers"]["relayfinch"]["command"]
+
+            def call(name, args, thread="thread-a"):
+                messages = [
+                    dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
+                         capabilities={}, clientInfo=dict(name="fixture", version="1"))),
+                    dict(method="notifications/initialized", params={}),
+                    dict(id=2, method="tools/list", params={}),
+                    dict(id=3, method="tools/call", params={"name": "relayfinch_" + name,
+                         "arguments": args, "_meta": {"threadId": thread}})]
+                with subprocess.Popen([adapter], env=env, cwd=work, stdin=-1, stdout=-1, text=True,
+                                      encoding="utf8") as proc:
+                    try:
+                        for msg in messages:
+                            print(json.dumps(dict(jsonrpc="2.0", **msg)), file=proc.stdin, flush=True)
+                            if "id" in msg:
+                                result = json.loads(proc.stdout.readline())
+                                if msg["id"] == 2:
+                                    self.assertEqual(len(result["result"]["tools"]), 7)
+                        return result
+                    finally:
+                        proc.stdin.close()
+                        proc.wait(timeout=8)
+
+            args = dict(request_id="unapproved", template="explore", prompt="fixture")
+            env["PATH"] = ""
+            self.assertIn("unavailable_not_dispatched", str(call("run", args)))
+            env["PATH"] = str(app)
+            self.assertIn("missing_or_invalid_thread_id", str(call("probe", {}, "")))
+            first = call("probe", {})
+            self.assertIn("dispatch_enabled", str(first))
+            self.assertFalse((app / "data/ledger.sqlite").exists())
+            manual = None
+            if bound:
+                rejected = subprocess.run([exe, "serve-detached"], **opts)
+                self.assertIn("core_job_bound", rejected.stderr)
+                manual = subprocess.Popen([exe, "serve"], cwd=work, env=env)
+                for _ in range(100):
+                    with socket.socket() as client:
+                        if not client.connect_ex(("127.0.0.1", port)):
+                            break
+                    time.sleep(.05)
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    calls = [pool.submit(call, "run", args, user) for user in ("thread-a", "thread-b")]
+                    for future in calls:
+                        self.assertIn("project_authorization_required", str(future.result()))
+                self.assertIn("dispatch_enabled", str(call("probe", {})))
+                self.assertNotEqual(first["result"]["structuredContent"]["scope"],
+                                    call("probe", {}, "thread-b")["result"]["structuredContent"]["scope"])
+                self.assertNotEqual(subprocess.run([exe, "serve"], **opts).returncode, 0)
+            finally:
+                stopped = subprocess.run([exe, "stop"], **opts)
+                if manual:
+                    manual.wait(timeout=10)
+                self.assertEqual(stopped.returncode, 0, stopped.stderr)
+                for _ in range(60):
+                    with socket.socket() as s:
+                        if s.connect_ex(("127.0.0.1", port)):
+                            break
+                    time.sleep(.05)
+            # The adapter must release the server binary independently of Codex.
+            replacement = app / "replacement.exe"
+            shutil.copy2(exe, replacement)
+            for i in range(40):
+                try:
+                    replacement.replace(exe)
+                    break
+                except PermissionError:
+                    if i == 39:
+                        raise
+                    time.sleep(.05)
+            self.assertEqual(config.read_text(), f"port: {port}\n")
+            self.assertFalse((home / ".relayfinch").exists())
+            if cli := os.environ.get("RF_CODEX_CLI"):
+                self.check_codex(Path(cli), env, work, home, plugin, app)
+
+    def check_codex(self, cli, env, work, home, plugin, app):
+        # A closed loopback fixture makes a synthetic turn indexable without a model.
+        config = runpy.run_path(str(Path(__file__).resolve().parents[1] / "test_plugin.py"))["CONFIG"]
+        codex = home / "codex"
+        codex.mkdir()
+        (codex / "config.toml").write_text(config.format(port=1), encoding="utf8")
+        market = home / "market"
+        catalog = market / ".agents/plugins/marketplace.json"
+        catalog.parent.mkdir(parents=True)
+        catalog.write_text(json.dumps({"name": "rf-test", "plugins": [{"name": "relayfinch",
+            "source": {"source": "local", "path": "./plugins/relayfinch"}}]}))
+        shutil.copytree(plugin, market / "plugins/relayfinch")
+        isolated = dict(env, CODEX_HOME=str(codex), CODEX_SQLITE_HOME=str(codex),
+                        PATH=str(app) + os.pathsep + str(cli.parent))
+        for args in (["marketplace", "add", market], ["add", "relayfinch@rf-test"]):
+            subprocess.run([cli, "plugin", *args, "--json"], cwd=home, env=isolated,
+                           check=True, timeout=30, capture_output=True)
+        with subprocess.Popen([cli, "app-server"], cwd=home, env=isolated, encoding="utf8",
+                              stdin=-1, stdout=-1, stderr=subprocess.DEVNULL) as child:
+            timer = threading.Timer(60, child.kill)
+            timer.start()
+
+            def send(**msg):
+                print(json.dumps(msg), file=child.stdin, flush=True)
+
+            def ask(index, method, **params):
+                send(id=index, method=method, params=params)
+                for line in child.stdout:
+                    reply = json.loads(line)
+                    if reply.get("id") == index and "method" not in reply:
+                        self.assertNotIn("error", reply)
+                        return reply["result"]
+                self.fail("App Server stopped before replying")
+
+            try:
+                ask(1, "initialize", clientInfo={"name": "fixture", "version": "1"},
+                    capabilities={"experimentalApi": True})
+                send(method="initialized", params={})
+                tid = ask(2, "thread/start", cwd=str(work), modelProvider="fixture")["thread"]["id"]
+                ask(3, "turn/start", threadId=tid, input=[{"type": "text", "text": "synthetic"}])
+                for i in range(50):
+                    if ask(10+i, "thread/list", includedThreadIds=[tid], useStateDbOnly=True)["data"]:
+                        break
+                    time.sleep(.1)
+                servers = ask(4, "mcpServerStatus/list", threadId=tid)["data"]
+                server, = [s for s in servers if "relayfinch_probe" in s["tools"]]
+                self.assertEqual(len(server["tools"]), 7)
+                result = ask(5, "mcpServer/tool/call", threadId=tid, server=server["name"],
+                             tool="relayfinch_probe", arguments={})
+                probe = json.loads(result["content"][0]["text"])
+                self.assertTrue(work.samefile(probe["workspace"]))
+                self.assertFalse(probe["dispatch_enabled"])
+            finally:
+                child.stdin.close()
+                try:
+                    child.wait(timeout=10)
+                finally:
+                    timer.cancel()
+                    if child.poll() is None:
+                        child.kill()
+
+
+if __name__ == "__main__":
+    unittest.main()

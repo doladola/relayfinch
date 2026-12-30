@@ -180,7 +180,7 @@ class CiAndPackagingTests(unittest.TestCase):
         archive = Path(tempfile.gettempdir()) / "rf-ci-series" / "codex.tgz"
         self.assertEqual(ci.runtime_archive(archive), archive.parent / embedded.ARCHIVE_NAME)
 
-    def test_prepare_downloads_runtime_next_to_codex_archive(self):
+    def test_prepare_does_not_download_legacy_runtime(self):
         payload = b"codex fixture"
         base = tempdir(self)
         archive = base / "codex.tgz"
@@ -192,7 +192,7 @@ class CiAndPackagingTests(unittest.TestCase):
             ci.prepare(archive)
         go.assert_called_once_with(["go", "mod", "download"], cwd=ci.ROOT, check=True)
         verify.assert_called_once()
-        download.assert_called_once_with(archive.parent / embedded.ARCHIVE_NAME)
+        download.assert_not_called()
         self.assertEqual(archive.read_bytes(), payload)
 
     def test_windows_sources_include_installer_without_changing_linux(self):

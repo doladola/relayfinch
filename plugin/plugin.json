@@ -1,12 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "relayfinch",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "description": "Local task diagnostics and optional project-authorized OpenCode Go delegation",
   "extensions": {
     "com.openai": {
       "onboardingSkill": "./skills/setup/SKILL.md",
-      "interface": {"displayName": "RelayFinch"}
+      "interface": {
+        "displayName": "RelayFinch"
+      }
     }
   }
 }

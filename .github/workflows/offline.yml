@@ -76,8 +76,8 @@ jobs:
         run: ./scripts/test-issue.ps1
       - name: Prepare public dependencies
         run: ${{ matrix.python }} -I -B scripts/ci.py prepare "${{ runner.temp }}/codex.tgz"
-      - name: Run offline regression, upgrade and rollback on extracted packages
-        run: ${{ matrix.python }} -I -B scripts/ci.py test "${{ runner.temp }}/codex.tgz" --output dist/verified
+      - name: Run offline regression and verify portable artifacts
+        run: ${{ matrix.python }} -I -B scripts/ci.py test "${{ runner.temp }}/codex.tgz" --output dist/portable
       - name: Check module manifests
         run: git diff --exit-code -- go.mod go.sum
       - name: Retain verified candidates
@@ -85,7 +85,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: relayfinch-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
-          path: dist/verified/
+          path: dist/portable/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
