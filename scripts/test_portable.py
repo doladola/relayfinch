@@ -58,7 +58,21 @@ class Portable(unittest.TestCase):
                 self.assertEqual(config.read_text(), f"port: {port}\n")
                 sock.listen()
                 self.assertIn("port_in_use", subprocess.run([exe, "serve"], **opts).stderr)
+            def server(action):
+                result = subprocess.run([exe, "server", action], **opts)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(result.stdout)
+
+            self.assertFalse(server("status")["running"])
+            self.assertFalse((app / "data").exists())
             if not win:
+                try:
+                    pid = server("start")["pid"]
+                    self.assertGreater(pid, 0)
+                    self.assertEqual(server("start")["pid"], pid)
+                    self.assertNotEqual(server("restart")["pid"], pid)
+                finally:
+                    self.assertFalse(server("stop")["running"])
                 return
             # A disposable USERPROFILE does not isolate HKCU. Test the release
             # executable with a process key, then replace only registry I/O
@@ -126,6 +140,7 @@ class Portable(unittest.TestCase):
             if bound:
                 rejected = subprocess.run([exe, "serve-detached"], **opts)
                 self.assertIn("core_job_bound", rejected.stderr)
+                self.assertIn("server_registration_required_not_dispatched", str(call("run", args)))
                 manual = subprocess.Popen([exe, "serve"], cwd=work, env=env)
                 for _ in range(100):
                     with socket.socket() as client:

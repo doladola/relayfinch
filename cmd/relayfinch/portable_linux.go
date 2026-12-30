@@ -4,7 +4,15 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"syscall"
 )
+
+const connectionRefused = syscall.ECONNREFUSED
+
+func installationID() string { return digest(exe) }
+
+func registeredServer(string) bool { return false }
+func installPortable(bool, string) { panic("windows_only") }
 
 func persistentCredential(string) (string, error) { return "", nil }
 

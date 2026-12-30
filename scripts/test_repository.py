@@ -361,6 +361,14 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
+    def test_scheduler_acceptance_is_opt_in(self):
+        native = ROOT / "cmd/relayfinch/server_task_windows_test.go"
+        guide = (ROOT / "docs/development/PORTABLE.md").read_text(encoding="utf8")
+        for key in ("RF_TEST_SCHEDULER_EXE", "TestServerNativeScheduler"):
+            self.assertIn(key, guide)
+            self.assertIn(key, native.read_text(encoding="utf8"))
+            self.assertNotIn(key, (ROOT / "scripts/test_portable.py").read_text(encoding="utf8"))
+
     def test_zip_mcp_fixture_is_separate(self):
         fixture = "scripts/testdata/mcp-probe/main.go"
         self.assertIn(fixture, (ROOT / GUIDE).read_text(encoding="utf8"))
