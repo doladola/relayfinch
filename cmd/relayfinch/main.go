@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,6 +48,17 @@ func main() {
 	args := os.Args[1:]
 	require(len(args) > 0, "command_required")
 	cmd := args[0]
+	if cmd == "core" {
+		managerRoot()
+		workspace = localIdentity().dir
+		// Management from a user's home is common. Never use an ancestor of
+		// private state as the self-check working directory.
+		if within(workspace, root) || within(root, workspace) {
+			workspace = corePath()
+		}
+		managerCommand(args[1:])
+		return
+	}
 	if cmd == "install" || cmd == "upgrade" || cmd == "rollback" || cmd == "uninstall" {
 		fmt.Fprintln(os.Stderr, encode(obj{
 			"error":     "standalone_cli_skill_removed",
@@ -62,6 +74,13 @@ func main() {
 	workspace = physicalWorkspace(must(filepath.EvalSymlinks(must(os.Getwd()))))
 	cli = findCodex(workspace)
 	switch cmd {
+	case "core-identify":
+		printJSON(coreHello{Protocol: coreProtocol, Version: pluginVersion, Build: runningBuild(), Ledger: 1})
+		return
+	case "core-serve":
+		require(workspace == physicalWorkspace(corePath()), "invalid_core_directory")
+		serveCore()
+		return
 	case "plugin-hooks":
 		require(len(args) == 2, "expected_plan_apply_restore")
 		printJSON(configureHooks(configHome(), args[1], true))
@@ -123,6 +142,9 @@ func main() {
 	}
 	require(parent != "", "missing_thread_id")
 	scope = taskScope(parent)
+	if (cmd == "run" || cmd == "send") && os.Getenv("RELAYFINCH_EXPECTED_SCOPE") != "" {
+		require(scope == os.Getenv("RELAYFINCH_EXPECTED_SCOPE"), "scope_mismatch")
+	}
 	if cmd == "debug-report" || cmd == "debug-export" || cmd == "debug-clean" {
 		require(len(args) == 2 && args[1] != "", "invalid_arguments")
 		debugCommand(cmd, args[1])
@@ -243,6 +265,17 @@ func main() {
 			prompt = strings.TrimSpace(string(must(io.ReadAll(io.LimitReader(os.Stdin, 1<<20)))))
 		} else {
 			prompt = pos[0]
+		}
+		if s := loadCore(); s.installed() && exe != s.Active.program() {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			body := encode(cliOperation{Args: args[1:], Stdin: prompt})
+			reply, err := managedCall(ctx, coreRequest{Action: "cli-" + cmd, Scope: scope, Workspace: workspace, Thread: parent, Key: os.Getenv(key), Body: body})
+			if err != nil {
+				panic(err.Error())
+			}
+			printJSON(reply)
+			return
 		}
 		t, fresh := reserveDebug(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "", "", timeoutSeconds, opts["--debug"], opts["--confirm-debug"] != "")
 		t = handoff(t, fresh, prompt)

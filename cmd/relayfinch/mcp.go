@@ -88,6 +88,9 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 		}
 		info["dispatch_tools"] = c.dispatch
 		info["build"] = c.build
+		if root != "" && exists(corePath("state.json")) {
+			info["core"] = coreStatus()
+		}
 		if c.dispatch {
 			c.describeGrant(ctx, info, scope)
 		}
@@ -121,10 +124,14 @@ func serveMCP(dispatch bool) error {
 	return s.Run(context.Background(), &mcp.StdioTransport{})
 }
 
-func (c *connection) readServer() *mcp.Server {
+func runningBuild() buildIdentity {
 	// Capture once, before a later installation can replace the executable path.
 	bi, _ := rdebug.ReadBuildInfo()
-	c.build = identifyBuild(bi, must(os.Executable()))
+	return identifyBuild(bi, must(os.Executable()))
+}
+
+func (c *connection) readServer() *mcp.Server {
+	c.build = runningBuild()
 	s := mcp.NewServer(&mcp.Implementation{Name: "relayfinch", Version: pluginVersion}, nil)
 	tool := func(name, description string) *mcp.Tool {
 		return &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool), DestructiveHint: new(bool)}}
@@ -214,7 +221,7 @@ func (c *connection) describeGrant(ctx context.Context, info obj, scope string) 
 }
 
 func projectChanged(g projectGrant) (changed bool) {
-	if g.Binary != exe || g.CLI == "" {
+	if g.CLI == "" {
 		return true
 	}
 	defer func() {
@@ -222,7 +229,12 @@ func projectChanged(g projectGrant) (changed bool) {
 			changed = true
 		}
 	}()
-	return g.Build != projectBuild(g.CLI)
+	if root != "" {
+		if s := loadCore(); s.installed() {
+			return !managedGrant(g, s)
+		}
+	}
+	return g.Binary != exe || g.Build != projectBuild(g.CLI)
 }
 
 func readSnapshot(ctx context.Context, dir, scope string) (obj, error) {

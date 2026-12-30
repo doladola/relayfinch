@@ -65,6 +65,35 @@ def source_inputs(system):
     return inputs
 
 
+def verify_core_archive(tmp, exe, archive, revision):
+    home, work = tmp / "core-home", tmp / "core-work"
+    home.mkdir()
+    work.mkdir()
+    env = {k: v for k, v in os.environ.items() if k.upper() in
+           "SYSTEMROOT PATH USERNAME WINDIR PATHEXT COMSPEC TEMP TMP PROGRAMFILES PROGRAMDATA LANG USER".split()}
+    env.update(HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(home / ".codex"))
+
+    def core(*args):
+        return json.loads(subprocess.check_output([exe, "core", *args], cwd=work, env=env, timeout=210))
+
+    status = core("status")
+    pin = digest(archive)
+    require(core("inspect", archive, pin)["candidate"]["Commit"] == revision, "Unexpected CLI commit")
+    require(not (home / ".relayfinch").exists(), "Cold query wrote state")
+    if SYSTEM == "windows" and status["host_job_bound"]:
+        print("Host Job ties child lifetime to CI. Core startup rejection covered by TestCoreProcess.", flush=True)
+        return
+    installed = core("install", archive, pin)
+    require(not installed["running"] and installed["active"]["Archive"] == pin, "Invalid cold installation")
+    try:
+        started = core("start")
+        require(started["running"] and started["build"]["commit"] == revision, "Unexpected running Core")
+        require(core("doctor")["pid"] == started["pid"], "Unexpected Core restart")
+    finally:
+        require(not core("stop")["running"], "Core did not stop")
+    require(not (home / ".relayfinch/ledger.sqlite").exists(), "Core validation initialized ledger")
+
+
 def package(tmp, output, runtime=None):
     if SYSTEM == "windows":
         require(runtime is not None, "Windows packaging requires --runtime embedded Python archive")
@@ -122,6 +151,8 @@ def package(tmp, output, runtime=None):
         fmt = "zip" if SYSTEM == "windows" else "gztar"
         archive = Path(shutil.make_archive(str(verified / f"{release}-{kind}"), fmt, folder))
         checksum = digest(archive)
+        if kind == "cli":
+            cli_archive = archive
         dest = tmp / ("unpacked " + kind)
         shutil.unpack_archive(archive, dest, **({"filter": "data"} if fmt == "gztar" else {}))
         require(inventory(folder) == inventory(dest), "Extracted files differ")
@@ -164,6 +195,7 @@ def package(tmp, output, runtime=None):
             and not (legacy_home / ".codex").exists(), "Legacy CLI install must reject without writes")
     result = json.loads(subprocess.check_output([exe, "self-check"], cwd=tmp))
     require(result["passed"] and result["version"] == version, "CLI offline checks failed")
+    verify_core_archive(tmp, exe, cli_archive, revision)
     test = [*PY, "test_plugin.py", market, "--packaged"]
     if SYSTEM == "linux":
         subprocess.run([*test, "--linux-stdio"], check=True)

@@ -95,7 +95,7 @@
 | `scripts/ci-python.ps1` | 按 `.python-version` 同步并强制核对项目解释器；在 Windows 和 Linux CI 中由 pwsh 执行。 | `.github/workflows/offline.yml`、`test_dev.py`、手工复现。 |
 | `scripts/ci.py` | 准备公开依赖并执行独立离线回归、打包与候选包检查。 | `.github/workflows/offline.yml`、手工复现。 |
 | `scripts/embedded.py` | 下载、校验 SHA-256 并解压 Windows 官方嵌入 Python 3.14.11。 | `package_release.py` 导入、`test_embedded.py`。 |
-| `scripts/package_release.py` | 从已提交源码构建并验证 CLI 与插件发布包，导出校验和。 | `ci.py` 与手工发布验证。 |
+| `scripts/package_release.py` | 从已提交源码构建并验证 CLI 与插件发布包，导出校验和。`verify_core_archive` 在临时 Home 核对真实归档和冷查询，在允许独立进程的主机验证安装、启动、诊断与停止。 | `ci.py` 与手工发布验证。 |
 | `scripts/upgrade.py` | 用一次性环境执行跨版本升级与回滚验收。 | `package_release.py`、`test_desktop.py` 导入、手工验证。 |
 | `scripts/version.py` | 读取或计算发布范围并更新唯一版本号。 | `.github/workflows/offline.yml` 的 `version` 作业、`issue-pr.ps1`、手工。 |
 | `scripts/release.py` | 核对并提升一次已通过的 `offline.yml` 候选产物，按授权发布资产。 | `.github/workflows/release.yml` 与手工检查。 |

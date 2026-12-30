@@ -8,6 +8,8 @@
 
 旧版可能没有 `build`，新版本中无法取得的字段为 `null`。此时按未知处理。探测信息仅用于诊断，仍需独立核对安装来源和项目许可。
 
+启用[独立 Core](CLI.md#管理独立-core)后，顶层 build 仍指 MCP 适配器。查看 `core.active` 和 `core.build` 分别确认选中和运行中的 Core。未运行时没有运行构建。旧会话能沿用兼容工具，客户端刷新新增工具的时机取决于宿主。下文的客户端重启和安装确认步骤用于插件本身。
+
 ## 选择安装方式
 
 | 已有文件 | 需要的工具 | 从哪里开始 |
@@ -117,7 +119,7 @@ codex plugin add relayfinch@relayfinch-local
 
 核对 `host`、`uid` 和 `workspace`。如果显示的是本机而项目在远端，请停止操作。默认包返回 `dispatch_tools=false`，此时已可[查询任务](GUIDE.md#查询和中断)。仅需查询时，安装到此完成。
 
-每个新的客户端会话都应先调用 `relayfinch_probe`，核对实际 `workspace`、`version` 和项目授权。同一实际目录的新会话可以沿用有效的项目许可，但 `relayfinch_status` 只能看到当前会话线程自己的任务；要查看先前任务，请回到原会话（见[常见问题](GUIDE.md#常见问题)）。许可键包含精确目录，因此另一个 Git worktree 需要单独授权，本身不会显示为 `self_check=stale`；只有在同一目录沿用既有许可时，如果二进制、构建或版本改变，才会显示 `self_check=stale`。许可不会自动授予或续期，请先核对再按需授权。
+每个新的客户端会话都应先调用 `relayfinch_probe`，核对实际 `workspace`、`version` 和项目授权。同一实际目录的新会话可以沿用有效的项目许可，但 `relayfinch_status` 只能看到当前会话线程自己的任务；要查看先前任务，请回到原会话（见[常见问题](GUIDE.md#常见问题)）。许可键包含精确目录，因此另一个 Git worktree 需要单独授权，本身不会显示为 `self_check=stale`；未启用独立 Core 时，同一目录的程序或构建变化会显示 `self_check=stale`。受管理的 Core 更新沿用已核验的有效许可。许可不会自动授予或续期，请先核对再按需授权。
 
 `relayfinch_probe` 和 `preflight` 会区分项目配置冲突与并发：`project_changed`/`self_check` 反映程序、构建或资源配置变化，`project_configuration_blocked` 表示仓库内 `.codex` 配置阻断；`active_tasks`、`workspace_active`、`workspace_write_active`、`scope_active` 在可读账本时给出活动任务计数，`capacity_full` 表示已达并发上限。字段缺失时按未知处理。预检还单列 Go、gofmt、Python、uv 以及 Go 模块缓存、uv 缓存与 uv Python 目录的就绪状态；其中 Python 只检查当前工作树的项目 `.venv` 解释器，不回退宿主 PATH/AppData，不自动沿用其他工作树许可。
 

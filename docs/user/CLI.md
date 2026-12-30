@@ -2,6 +2,38 @@
 
 `relayfinch` 可以在 Codex 会话中提交后台任务、查看结果和管理用量。新版独立 CLI 解压后直接运行，不再分发或安装独立 Skill；插件自带的 Skill 随[插件](PLUGIN.md)安装。CLI 的 `authorize` 只对当前会话和实际目录生效，插件的 `project-authorize` 则允许同一项目的新会话继续委派。
 
+## 管理独立 Core
+
+在项目目录使用包含 `core` 子命令的原生 RelayFinch CLI，无需 PowerShell、管理员权限或已运行的客户端。管理器与资源目录一起保留在版本目录之外。首次接入前请结束旧版任务，保留旧插件和资源以便核对许可。旧 MCP 进程无法识别独立 Core，需要一次性安装支持此协议的适配器并重新连接。以后兼容的 Core 更新可在原会话中完成。
+
+先检查本机状态，再按需查询 GitHub。只有 `check` 和显式指定 `--main` 的操作访问 GitHub。下载 Actions 产物通常需要为管理器进程提供有仓库 Actions 读取权限的 `RELAYFINCH_GITHUB_TOKEN`。不要在命令参数或对话中粘贴令牌。
+
+```text
+relayfinch core status
+relayfinch core check
+relayfinch core install --main <完整提交>
+relayfinch core update --main <完整提交>
+```
+
+首次使用选 install，后续选 update。将占位符替换为 check 返回的 main.Commit。仅选择当前 main 的成功 push 工作流、对应平台和尝试次数的未过期产物。提交变动、工作流未通过、候选过期或摘要不符时停止。可改用从可信渠道获得的 CLI 压缩包和独立核对过的 SHA-256。必须先信任来源，安装自检会执行包中的本机程序。
+
+```text
+relayfinch core inspect <CLI压缩包> <SHA256>
+relayfinch core install <CLI压缩包> <SHA256>
+relayfinch core update <CLI压缩包> <SHA256>
+relayfinch core apply
+relayfinch core rollback
+relayfinch core recover
+relayfinch core doctor
+relayfinch core start
+relayfinch core stop
+```
+
+- inspect 只检查归档和元数据。安装和升级会在隔离环境进行离线自检。出现 `deferred` 时版本尚未切换。等待全实例任务结束，核对状态不明的原请求，再用 apply 切换已准备的候选。回滚暂缓时重试 rollback。
+- status 不唤醒服务。active、previous 和 candidate 分别是选中、回滚和候选构建，running 和 build 表示实际进程。最多保留三个构建。若 switch_pending 为真，使用 recover 恢复最近确认的选择。doctor 核对选中程序及协议。管理器不自动修复损坏的账本。
+- 执行请求按需启动同一用户的共享 Core，关闭上游客户端不取消任务。全实例连续空闲 10 分钟自动退出。空闲连接、状态查询和未读结果不续时。切换无需等待 10 分钟。start 用于显式预启动，stop 仅允许空闲停止。Windows 若宿主会连带终止子进程，拒绝启动，请在独立的普通用户终端启动并检查状态。
+- 升级与回滚保持已有项目许可及撤销状态。旧许可须能核对原程序、配置及 Codex CLI。缺少证据、执行环境变化或目录不一致时拒绝使用。切换期间若回执未知，按原会话、目录与请求 ID 查询，勿重复派发。
+
 ## 构建与安装
 
 需要 Go 1.26 和支持 App Server Unix 套接字及 `proxy --sock` 的原生 Codex CLI。以下构建命令均从仓库根目录运行。

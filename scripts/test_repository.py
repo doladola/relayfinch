@@ -364,6 +364,7 @@ class RepositoryGuideTests(unittest.TestCase):
     def test_build_identity_handoff(self):
         guide = (ROOT / GUIDE).read_text(encoding="utf8")
         for marker, files in [
+            ("verify_core_archive", ("scripts/package_release.py",)),
             ("--archive-commit", ("build_plugin.py", "scripts/package_release.py")),
             ("BUILD.json", ("test_plugin.py", "scripts/package_release.py")),
         ]:
