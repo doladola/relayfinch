@@ -77,6 +77,7 @@ func projectBlocked(dir string) bool {
 
 var offlineHostCheck = func() {
 	cmd := exec.Command(exe, "self-check")
+	hideWindow(cmd)
 	cmd.Env = append(os.Environ(), key+"=")
 	var result struct{ Passed bool }
 	data, err := cmd.Output()

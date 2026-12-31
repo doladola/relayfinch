@@ -40,6 +40,7 @@ type rpc struct {
 
 func command(home string, server bool, args ...string) *exec.Cmd {
 	c := exec.Command(cli, args...)
+	hideWindow(c)
 	c.Dir = home
 	for _, k := range []string{"PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "LANG", "USER", "USERNAME", "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"} {
 		if v, ok := os.LookupEnv(k); ok {

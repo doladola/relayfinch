@@ -369,6 +369,12 @@ class RepositoryGuideTests(unittest.TestCase):
             self.assertIn(name, doc)
             self.assertTrue((ROOT / "scripts" / name).is_file())
 
+    def test_portable_console_roles(self):
+        guide = (ROOT / GUIDE).read_text(encoding="utf8")
+        self.assertIn("前台 CLI 控制台", guide)
+        self.assertIn("Windows PE 子系统", guide)
+        self.assertIn("-H=windowsgui", (ROOT / "scripts/portable.py").read_text(encoding="utf8"))
+
     def test_scheduler_acceptance_is_opt_in(self):
         native = ROOT / "cmd/relayfinch/server_task_windows_test.go"
         guide = (ROOT / "docs/development/PORTABLE.md").read_text(encoding="utf8")

@@ -136,6 +136,7 @@ func (b coreBuild) checkCompatibility() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, b.verified(), "core-identify")
+	hideWindow(cmd)
 	cmd.Env = serviceEnv(workspace)
 	cmd.Dir = corePath()
 	var h coreHello

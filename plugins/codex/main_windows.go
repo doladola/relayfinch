@@ -66,6 +66,13 @@ type startupGate struct {
 
 var startup startupGate
 
+func hideWindow(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+}
+
 // Only offline execution calls reach the gate. A healthy server always wins.
 func (g *startupGate) attempt(since time.Time, launch func() error) error {
 	g.Lock()
@@ -88,20 +95,14 @@ func (a adapter) launch(ctx context.Context) error {
 	}
 	cmd := exec.CommandContext(ctx, program, "server", "start")
 	cmd.Dir = filepath.Dir(program)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
+	hideWindow(cmd)
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 	cmd.Env = programEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, err := cmd.Output()
 	if err != nil {
-		var failure struct{ Error string }
-		if json.Unmarshal(stderr.Bytes(), &failure) == nil {
-			switch failure.Error {
-			case "server_registration_required", "server_registration_mismatch", "scheduler_unavailable", "scheduler_not_ready", "scheduler_launch_failed", "server_control_busy", "server_start_timeout", "port_conflict", "invalid_port", "server_unreachable":
-				return errors.New(failure.Error + "_not_dispatched")
-			}
-		}
-		return errors.New("server_launch_failed_not_dispatched")
+		return launchError(stderr.Bytes())
 	}
 	var state struct {
 		Running bool
@@ -111,6 +112,20 @@ func (a adapter) launch(ctx context.Context) error {
 		return errors.New("server_address_mismatch_not_dispatched")
 	}
 	return nil
+}
+
+// A legacy scheduled task never auto-upgrades from server start. The explicit
+// portable CLI command is "relayfinch.exe install"; this path maps the
+// scheduler's rejection to a not-dispatched error.
+func launchError(stderr []byte) error {
+	var failure struct{ Error string }
+	if json.Unmarshal(stderr, &failure) == nil {
+		switch failure.Error {
+		case "server_registration_required", "server_registration_mismatch", "server_install_required", "scheduler_unavailable", "scheduler_not_ready", "scheduler_launch_failed", "server_control_busy", "server_start_timeout", "port_conflict", "invalid_port", "server_unreachable":
+			return errors.New(failure.Error + "_not_dispatched")
+		}
+	}
+	return errors.New("server_launch_failed_not_dispatched")
 }
 
 func programEnv() []string {
@@ -204,6 +219,7 @@ func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToo
 				return nil, err
 			}
 			cmd := exec.CommandContext(ctx, program, "query")
+			hideWindow(cmd)
 			cmd.Env = programEnv()
 			cmd.Dir = dir
 			cmd.Stdin = bytes.NewReader(body)

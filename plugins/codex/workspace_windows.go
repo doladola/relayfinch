@@ -24,6 +24,7 @@ func threadWorkspace(ctx context.Context, base, thread string) (string, error) {
 		return "", noWorkspace
 	}
 	cmd := exec.CommandContext(ctx, cli, "app-server")
+	hideWindow(cmd)
 	cmd.Dir = base
 	for _, k := range strings.Fields("SYSTEMROOT WINDIR PATH USERPROFILE HOME TEMP TMP PATHEXT COMSPEC APPDATA LOCALAPPDATA USERNAME ProgramFiles ProgramFiles(x86) ProgramData USER LANG") {
 		if v, ok := os.LookupEnv(k); ok {

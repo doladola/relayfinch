@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import struct
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
@@ -12,6 +13,19 @@ import time
 import unittest
 import zipfile
 import runpy
+
+
+def pe_subsystem(path):
+    """Read the PE Optional Header Subsystem field from a built Windows binary."""
+    with path.open("rb") as binary:
+        binary.seek(0x3C)
+        pe_offset, = struct.unpack("<I", binary.read(4))
+        binary.seek(pe_offset)
+        if binary.read(4) != b"PE\0\0":
+            raise ValueError("invalid PE signature")
+        # COFF file header, then 68 bytes to Subsystem in PE32 and PE32+.
+        binary.seek(20 + 68, os.SEEK_CUR)
+        return struct.unpack("<H", binary.read(2))[0]
 
 
 class Portable(unittest.TestCase):
@@ -79,6 +93,7 @@ class Portable(unittest.TestCase):
                 finally:
                     self.assertFalse(server("stop")["running"])
                 return
+            self.assertEqual(pe_subsystem(exe), 3, "CLI must retain its console")
             # A disposable USERPROFILE does not isolate HKCU. Test the release
             # executable with a process key, then replace only registry I/O
             # in a temporary build for the missing-environment cases.
@@ -106,6 +121,8 @@ class Portable(unittest.TestCase):
             (plugin / "adapter.yaml").write_text(config.read_text())
             adapter = plugin / json.loads((plugin / "mcp.json").read_text())["mcpServers"]["relayfinch"]["command"]
 
+            self.assertEqual(pe_subsystem(adapter), 2, "stdio adapter must start without a console")
+
             def call(name, args, thread="thread-a"):
                 messages = [
                     dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
@@ -122,7 +139,9 @@ class Portable(unittest.TestCase):
                             if "id" in msg:
                                 result = json.loads(proc.stdout.readline())
                                 if msg["id"] == 2:
-                                    self.assertEqual(len(result["result"]["tools"]), 7)
+                                    names = [tool["name"] for tool in result["result"]["tools"]]
+                                    self.assertEqual(len(names), 7)
+                                    self.assertNotIn("relayfinch_request_consent", names)
                         return result
                     finally:
                         proc.stdin.close()

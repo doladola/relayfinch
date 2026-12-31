@@ -5,13 +5,30 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sys/windows"
 )
+
+func TestHiddenChildWindow(t *testing.T) {
+	cmd := exec.Command("synthetic")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	hideWindow(cmd)
+	if cmd.SysProcAttr.CreationFlags&(windows.CREATE_NO_WINDOW|windows.CREATE_NEW_PROCESS_GROUP) != windows.CREATE_NO_WINDOW|windows.CREATE_NEW_PROCESS_GROUP {
+		t.Fatal(cmd.SysProcAttr)
+	}
+	missing := exec.Command("synthetic")
+	hideWindow(missing)
+	if missing.SysProcAttr == nil || missing.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 || missing.SysProcAttr.CreationFlags&windows.CREATE_NEW_PROCESS_GROUP != 0 {
+		t.Fatal(missing.SysProcAttr)
+	}
+}
 
 func TestStartupGate(t *testing.T) {
 	var g startupGate
@@ -32,6 +49,18 @@ func TestCredentialNotForwarded(t *testing.T) {
 	for _, entry := range programEnv() {
 		if strings.HasPrefix(strings.ToUpper(entry), "OPENCODE_API_KEY=") {
 			t.Fatal("adapter forwarded provider credential")
+		}
+	}
+}
+
+func TestLegacyTaskLaunchError(t *testing.T) {
+	for _, tc := range []struct{ stderr, want string }{
+		{`{"error":"server_install_required"}`, "server_install_required_not_dispatched"},
+		{`{"error":"server_registration_mismatch"}`, "server_registration_mismatch_not_dispatched"},
+		{"not-json", "server_launch_failed_not_dispatched"},
+	} {
+		if got := launchError([]byte(tc.stderr)).Error(); got != tc.want {
+			t.Fatalf("launchError(%q) = %q, want %q", tc.stderr, got, tc.want)
 		}
 	}
 }

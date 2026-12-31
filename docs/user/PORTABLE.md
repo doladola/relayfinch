@@ -5,8 +5,10 @@
 选择当前平台的 `relayfinch-<版本>-windows-amd64.exe` 或 `relayfinch-<版本>-linux-amd64`，对照 SHA256SUMS 校验。放进个人可写、其他用户不能改写的独立目录。目录应在项目之外，路径尽量短。Windows 重命名为 `relayfinch.exe`，Linux 重命名为 `relayfinch` 并添加执行权限。请保留项目开发所用的原生 Codex CLI。
 
 1. 在该目录运行 `relayfinch.exe init`（Linux 用 `./relayfinch init`）。首次生成 `relayfinch.yaml` 和 `config/` 中的 YAML 默认值。数据、任务历史和运行文件在程序旁的 `data/`，请勿分享整个安装目录。
-2. Windows 要使用按需启动，请在安装目录执行一次 `.\relayfinch.exe install`。从 0.3.1 或更早版本升级时，即使 PATH 已配置也要执行一次，并更新独立插件 ZIP。看到 `server_registered=true` 表示已注册当前用户的按需任务。它没有开机、登录或定时触发器，不要求管理员权限。`changed` 表示用户 PATH 是否变更，若有变更请在新登录会话检查命令指向。
+2. Windows 要使用按需启动，请在安装目录执行一次 `.\relayfinch.exe install`。从 0.3.2 或更早版本升级时，即使 PATH 已配置也要执行一次，并更新独立插件 ZIP。看到 `server_registered=true` 表示已注册当前用户的按需任务。它没有开机、登录或定时触发器，不要求管理员权限。`changed` 表示用户 PATH 是否变更，若有变更请在新登录会话检查命令指向。
 3. 直接运行主程序或使用 `relayfinch serve` 可手动启动。默认监听 `127.0.0.1:8765`，仅适用于可信本机环境。当前没有本机调用者身份认证，同机其他进程可能访问接口。不要转发端口或部署到多人共享主机。端口冲突时检查占用者或同步调整主程序 `relayfinch.yaml` 和插件包内 `adapter.yaml` 的 `port`，不要直接改客户端缓存。
+
+Windows 后台按需启动需要任务计划程序支持 1.6 版任务定义。升级时，同步更新主程序和插件 ZIP，并按上面的安装步骤更新原目录下的旧任务。看到 `server_install_required_not_dispatched` 表示检测到旧任务，本次没有派发。插件不会在调用时自动改写旧任务或弹出确认框。手动运行 `relayfinch serve` 会保留前台终端。
 
 ## 安装 Windows Codex 插件
 

@@ -111,8 +111,15 @@ func private(path string) {
 	check(e)
 	check(windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil))
 }
+func hideWindow(c *exec.Cmd) {
+	if c.SysProcAttr == nil {
+		c.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	c.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+}
 func detach(c *exec.Cmd) {
-	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
+	hideWindow(c)
+	c.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 }
 func bindServer(c *exec.Cmd) {}
 func contain(c *exec.Cmd) func() {
