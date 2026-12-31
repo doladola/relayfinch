@@ -361,6 +361,14 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
+    def test_permission_probe_documentation(self):
+        guide = (ROOT / GUIDE).read_text(encoding="utf8")
+        doc = (ROOT / "docs/development/CODEX_PERMISSIONS.md").read_text(encoding="utf8")
+        for name in ("probe_codex_permissions.py", "test_probe_codex_permissions.py"):
+            self.assertIn(f"scripts/{name}", guide)
+            self.assertIn(name, doc)
+            self.assertTrue((ROOT / "scripts" / name).is_file())
+
     def test_scheduler_acceptance_is_opt_in(self):
         native = ROOT / "cmd/relayfinch/server_task_windows_test.go"
         guide = (ROOT / "docs/development/PORTABLE.md").read_text(encoding="utf8")
