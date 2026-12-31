@@ -10,6 +10,7 @@
 | 用 RelayFinch 开发自身 | [单次委派自举](WORKFLOW.md#单次委派自举) · [可验证交付](ARCHITECTURE.md#可验证交付) |
 | 创建 Issue、隔离工作树、提交 PR 和清理 | [Issue 开发流程](WORKFLOW.md) |
 | 修改任务执行、权限或恢复行为 | [架构与设计决策](ARCHITECTURE.md) |
+| 复查 Codex 原生权限与上游审批 | [离线实验与能力矩阵](CODEX_PERMISSIONS.md) |
 | 复现问题、运行回归 | [自动化离线回归](TESTING.md#自动化离线回归) · [测试指南](TESTING.md) · [验证范围和沙箱排查](VALIDATION.md) |
 | 验证个人私有插件分发 | [Plugin Creator 实验](CREATOR.md) |
 | 规划下一步或准备交付 | [开发优先级](ROADMAP.md) · [发布清单](RELEASE.md) |
