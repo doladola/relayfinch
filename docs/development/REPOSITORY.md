@@ -168,10 +168,10 @@
 | --- | --- |
 | `resources/settings.yaml` | 并发、超时、Hook 等运行设置。 |
 | `resources/models.yaml` | 模型、提供方、推理等级和密钥环境变量名。 |
-| `resources/tasks/explore.yaml` | 只读探索任务模板。 |
-| `resources/tasks/develop.yaml` | 工作区写入开发任务模板与交付约束。 |
+| `resources/tasks/explore.yaml` | 给主控的探查指南，沿用只读执行约束。 |
+| `resources/tasks/develop.yaml` | 给主控的开发步骤、推理等级与交付要求。 |
 
-`resources/` 是唯一源：`build_plugin.py` 将其复制到插件包的 `plugins/relayfinch/resources/`；`build.ps1` 与 `scripts/package_release.py` 将其复制到 CLI 包的 `relayfinch/resources/`。Go 二进制只从与 `bin/` 同级的 `resources/` 目录读取（相对可执行文件的 `../resources`），缺失或损坏时在写状态或派发前拒绝。不要直接编辑生成市场或发布目录中的副本。
+`resources/` 是唯一源：`build_plugin.py` 将其复制到插件包的 `plugins/relayfinch/resources/`；`build.ps1` 与 `scripts/package_release.py` 将其复制到 CLI 包的 `relayfinch/resources/`。便携版将默认值嵌入程序，初始化时补齐 `config/tasks/` 中缺少的预置文件。项目可在工作区 `.relayfinch/tasks/` 覆盖同名指南。传统 Go 二进制从与 `bin/` 同级的 `resources/` 目录读取（相对可执行文件的 `../resources`），缺失或损坏时在写状态或派发前拒绝。不要直接编辑生成市场或发布目录中的副本。
 
 ### MCP 与 CLI 入口
 

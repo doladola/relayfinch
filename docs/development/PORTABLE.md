@@ -25,6 +25,12 @@
 
 运行 `go test ./... -run TestUpstream -count=1` 验证映射、撤销、收窄、预算与拒绝路径。使用本页的 RF_CODEX_CLI 便携验收，在临时 Home 下由真实 App Server 调用插件，核对缺少项目许可时的拒绝。构建测试替换注册表读取，保留适配器摘要检查。无需真实凭证或模型。
 
+## 主控任务指南（#95）
+
+[配置示例和旧文件迁移](../user/PORTABLE.md#为主控配置任务指南)对应 [ADR-007](decisions/007-upstream-permissions-and-tasks.md)。通过现有 probe 的 `include_tasks` 读取指南。普通探测不解析项目模板。项目文件通过 Go 的 `os.Root` 读取，不接受链接或旧权限字段。账本保存来源、实际模型、等级和本次升级选择，配置摘要包含选中的定义。同一请求号改变升级标记会冲突。旧请求省略标记时保持原去重格式。
+
+`go test ./cmd/relayfinch -run TestControllerTask -count=1 -v` 验证覆盖、迁移、拒绝路径、提示隔离和续派。Windows 便携包测试还通过适配器检查自定义用户指南、项目覆盖与删除后回退，不启动 Worker。
+
 ## Windows 桌面记录
 
 用户已通过本机目录的新增入口上传 Skill ZIP，连接并调用 zip-check 返回 RF_ZIP_OK。独立 rf-mcp-probe 随包 EXE 的 rf_zip_ping 返回了匹配本次构建的随机校验码。两次均不需要用户手动解压、注册市场或改缓存。CLI 直接接收 ZIP 的两个入口仍拒绝。桌面版本、底层是否经过云端、卸载和正式包真实用户环境验收尚未确认。

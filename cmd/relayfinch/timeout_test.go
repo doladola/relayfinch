@@ -27,9 +27,9 @@ func timeoutDB(t *testing.T) {
 	scope = "timeout-test-scope"
 	cfg = settings{Max: 5, Start: 20, Timeout: 1800, Grace: 10, Hook: 1920, Default: "ds-flash", Repairs: 2}
 	tasks = map[string]preset{
-		"":        {"ds-flash", "read-only", "high", "max", "Describe", "Report"},
-		"explore": {"ds-flash", "read-only", "low", "high", "Describe", "Report"},
-		"develop": {"ds-flash", "workspace-write", "max", "max", "Describe", "Report"},
+		"":        {Model: "ds-flash", Permission: "read-only", Effort: "high", Upgrade: "max", Input: "Describe", Output: "Report"},
+		"explore": {Model: "ds-flash", Permission: "read-only", Effort: "low", Upgrade: "high", Input: "Describe", Output: "Report"},
+		"develop": {Model: "ds-flash", Permission: "workspace-write", Effort: "max", Upgrade: "max", Input: "Describe", Output: "Report"},
 	}
 	cli = "synthetic-codex"
 	workspace = "C:\\synthetic-workspace"
@@ -281,7 +281,10 @@ func TestProbeReadiness(t *testing.T) {
 	cli := filepath.Join(base, "codex.exe")
 	check(os.WriteFile(cli, []byte("codex"), 0600))
 	cfg = settings{Max: 5, Start: 20, Timeout: 1800, Grace: 10, Hook: 1920, Default: "ds-flash", Repairs: 2}
-	tasks = map[string]preset{"explore": {"ds-flash", "read-only", "low", "high", "input", "output"}, "develop": {"ds-flash", "workspace-write", "max", "max", "input", "output"}}
+	tasks = map[string]preset{
+		"explore": {Model: "ds-flash", Permission: "read-only", Effort: "low", Upgrade: "high", Input: "input", Output: "output"},
+		"develop": {Model: "ds-flash", Permission: "workspace-write", Effort: "max", Upgrade: "max", Input: "input", Output: "output"},
+	}
 	workspace = id.dir
 	t.Setenv(key, "synthetic-key")
 	g := projectGrant{Host: id.host, User: id.uid, Directory: id.dir, Provider: provider, Endpoint: endpoint, Model: model, Data: transferScope, Permission: "workspace-write", CLI: cli, Binary: exe, Build: projectBuild(cli), Revision: "rev1", Checked: now()}

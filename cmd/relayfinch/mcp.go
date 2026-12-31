@@ -66,8 +66,15 @@ type statusInput struct {
 	Unread  bool   `json:"unread_only,omitempty"`
 	Compact bool   `json:"compact,omitempty"`
 }
+type probeInput struct {
+	IncludeTasks bool `json:"include_tasks,omitempty"`
+}
 
-func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in statusInput) (result *mcp.CallToolResult, output any, err error) {
+func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in statusInput) (*mcp.CallToolResult, any, error) {
+	return c.readCall(ctx, r, in, false)
+}
+
+func (c *connection) readCall(ctx context.Context, r *mcp.CallToolRequest, in statusInput, includeTasks bool) (result *mcp.CallToolResult, output any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = errors.New("local_identity_or_ledger_error")
@@ -82,41 +89,53 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 	}
 	switch r.Params.Name {
 	case "relayfinch_probe":
-		info := obj{
-			"host": c.host, "platform": runtime.GOOS + "/" + runtime.GOARCH,
-			"uid": c.uid, "workspace": c.dir, "scope": scope, "version": pluginVersion,
-			"key_present": os.Getenv(key) != "", "self_check": "unknown", "dispatch_enabled": false,
-			"cli_on_path": findCodex(c.dir) != "", "socket_length_ok": len(filepath.Join(c.home, "run", "12345678901234")) < 104,
-			"project_configuration_blocked": projectBlocked(c.dir),
-		}
-		info["dispatch_tools"] = c.dispatch
-		if c.keySource != "" {
-			info["key_source"] = c.keySource
-			info["service_online"] = c.serviceOnline
-		}
-		info["build"] = c.build
-		if root != "" && exists(corePath("state.json")) {
-			info["core"] = coreStatus()
-		}
-		if c.dispatch {
-			if portable == "yes" {
-				info["upstream_permission"] = "unverified"
-				if c.upstream != nil && c.upstream.valid(now()) {
-					info["upstream_permission"] = c.upstream.Permission
-				}
-			}
-			c.describeGrant(ctx, info, scope)
-			if info["upstream_permission"] == "unverified" {
-				info["dispatch_enabled"] = false
-			}
-		}
-		return nil, info, nil
+		info, err := c.probeInfo(ctx, scope, includeTasks)
+		return nil, info, err
 	case "relayfinch_status":
 		snapshot, err := scopedSnapshot(ctx, c.home, scope, in)
 		return nil, snapshot, err
 	default:
 		return nil, nil, errors.New("unknown_tool")
 	}
+}
+
+func (c *connection) probeInfo(ctx context.Context, scope string, includeTasks bool) (obj, error) {
+	info := obj{
+		"host": c.host, "platform": runtime.GOOS + "/" + runtime.GOARCH,
+		"uid": c.uid, "workspace": c.dir, "scope": scope, "version": pluginVersion,
+		"key_present": os.Getenv(key) != "", "self_check": "unknown", "dispatch_enabled": false,
+		"cli_on_path": findCodex(c.dir) != "", "socket_length_ok": len(filepath.Join(c.home, "run", "12345678901234")) < 104,
+		"project_configuration_blocked": projectBlocked(c.dir),
+	}
+	info["dispatch_tools"] = c.dispatch
+	if c.keySource != "" {
+		info["key_source"] = c.keySource
+		info["service_online"] = c.serviceOnline
+	}
+	info["build"] = c.build
+	if root != "" && exists(corePath("state.json")) {
+		info["core"] = coreStatus()
+	}
+	if c.dispatch {
+		if portable == "yes" {
+			info["upstream_permission"] = "unverified"
+			if c.upstream != nil && c.upstream.valid(now()) {
+				info["upstream_permission"] = c.upstream.Permission
+			}
+		}
+		c.describeGrant(ctx, info, scope)
+		if info["upstream_permission"] == "unverified" {
+			info["dispatch_enabled"] = false
+		}
+	}
+	if includeTasks {
+		guides, err := taskGuides(c.dir)
+		if err != nil {
+			return nil, err
+		}
+		info["tasks"] = guides
+	}
+	return info, nil
 }
 
 func serveMCP(dispatch bool) error {
@@ -152,8 +171,8 @@ func (c *connection) readServer() *mcp.Server {
 	tool := func(name, description string) *mcp.Tool {
 		return &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool), DestructiveHint: new(bool)}}
 	}
-	mcp.AddTool(s, tool("relayfinch_probe", "Inspect execution host, workspace, dispatch readiness and scope."), func(ctx context.Context, r *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		return c.call(ctx, r, statusInput{})
+	mcp.AddTool(s, tool("relayfinch_probe", "Inspect execution host, workspace, dispatch readiness and scope. Set include_tasks=true to read available Task guidance."), func(ctx context.Context, r *mcp.CallToolRequest, in probeInput) (*mcp.CallToolResult, any, error) {
+		return c.readCall(ctx, r, statusInput{}, in.IncludeTasks)
 	})
 	mcp.AddTool(s, tool("relayfinch_status", "Read up to 50 tasks, filter unread, or look up one task_id or request_id with untrusted summary and execution evidence; compact=true omits evidence from individual detail."), c.call)
 	return s
@@ -352,6 +371,10 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 			row["template"] = t.Template
 			row["model"] = t.Model
 			row["effort"] = t.Effort
+			row["upgrade"] = t.Upgrade
+			if t.TemplateSource != "" {
+				row["template_source"] = t.TemplateSource
+			}
 			row["permission"] = t.Permission
 			row["activity"] = t.Activity
 			row["reason"] = t.Reason

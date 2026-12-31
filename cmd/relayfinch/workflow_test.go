@@ -24,7 +24,7 @@ func TestWorkflow(t *testing.T) {
 	check(os.CopyFS(dir, os.DirFS(os.Getenv("FIXTURE_RESOURCES"))))
 	t.Setenv("FIXTURE_RESOURCES", dir)
 	p := filepath.Join(dir, "tasks", "audit.yaml")
-	original := string(must(os.ReadFile(filepath.Join(dir, "tasks", "explore.yaml"))))
+	original := "model: ds-flash\npermission: read-only\neffort: low\nupgrade: high\ninput: question\noutput: findings\n"
 	for _, item := range [][3]string{{"ds-flash", "other", "invalid_task"}, {"read-only", "danger-full-access", "invalid_task"}, {"effort:", "override:", "invalid_yaml"}} {
 		check(os.WriteFile(p, []byte(strings.Replace(original, item[0], item[1], 1)), 0600))
 		f.reject(item[2], "run", "audit", "--request-id", "test", "bad")

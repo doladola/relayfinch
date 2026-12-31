@@ -42,12 +42,9 @@ func windowsWorkerTip(goos string) string {
 	return "Windows tip: use PowerShell, do not assume Python is installed, prefer the native patch tool if available; if a patch fails, do not repeat the same invocation, use precise UTF8 file edits instead; run tests offline."
 }
 func workerPrompt(t *task, prompt, goos string) string {
-	message := "[relayfinch " + t.ID + "] Work only in the assigned scope. No delegation, other agents, credentials, external services, git management or publishing. " + tasks[t.Template].Output + ". Return only JSON with status, summary, changed_files (strings), tests (objects with command and result), issues (strings)."
-	if t.Template == "develop" && t.Permission == "read-only" {
+	message := "[relayfinch " + t.ID + "] Work only in the assigned scope. No delegation, other agents, credentials, external services, git management or publishing. Return only JSON with status, summary, changed_files (strings), tests (objects with command and result), issues (strings)."
+	if t.Permission == "read-only" {
 		message += " This delegation is read-only. Report findings without editing files or running commands that require writes."
-	}
-	if input := tasks[t.Template].Input; input != "" {
-		message += " Input: " + input + "."
 	}
 	if tip := windowsWorkerTip(goos); tip != "" {
 		message += " " + tip

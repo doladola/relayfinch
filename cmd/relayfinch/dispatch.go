@@ -17,6 +17,7 @@ type dispatchInput struct {
 	Template       string `json:"template"`
 	Prompt         string `json:"prompt"`
 	ReadOnly       bool   `json:"read_only,omitempty"`
+	Upgrade        bool   `json:"upgrade,omitempty"`
 	Debug          string `json:"debug,omitempty"`
 	ConfirmDebug   bool   `json:"confirm_debug,omitempty"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
@@ -26,6 +27,7 @@ type repairInput struct {
 	Parent         string `json:"parent_task"`
 	Prompt         string `json:"prompt"`
 	ReadOnly       bool   `json:"read_only,omitempty"`
+	Upgrade        bool   `json:"upgrade,omitempty"`
 	Debug          string `json:"debug,omitempty"`
 	ConfirmDebug   bool   `json:"confirm_debug,omitempty"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
@@ -130,8 +132,8 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 }
 
 func (c *connection) addDispatch(s *mcp.Server) {
-	addOperation[dispatchInput](s, c, "run", "Send an authorized explore or develop task to OpenCode Go. Set read_only=true to restrict this request and subsequent repairs. Optional timeout_seconds is 1800 or 3600 for develop tasks only. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
-	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. read_only=true narrows access and cannot be undone by a later repair. Optional timeout_seconds (1800 or 3600, develop only) is per attempt and not inherited. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
+	addOperation[dispatchInput](s, c, "run", "Send an authorized Task to OpenCode Go. Set upgrade=true to use the Task's upgrade effort instead of its default effort. Set read_only=true to restrict this request and subsequent repairs. Optional timeout_seconds is 1800 or 3600 for develop tasks only. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
+	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. upgrade=true explicitly selects the Task's upgrade effort for this attempt; otherwise the default effort is used. read_only=true narrows access and cannot be undone by a later repair. Optional timeout_seconds (1800 or 3600, develop only) is per attempt and not inherited. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
 	addOperation[reviewInput](s, c, "review", "Record pass, fail or takeover and acknowledge the matching event atomically.", false)
 	addOperation[stopInput](s, c, "interrupt", "Request interruption of one running task in this conversation.", false)
 	c.addSelfCheck(s)
@@ -154,24 +156,26 @@ func pluginOperation(cmd string) {
 	var req, prompt, name, thread, parent string
 	var mode string
 	var confirm bool
-	var readOnly bool
+	var readOnly, upgrade bool
 	var timeoutSeconds *int
 	switch cmd {
 	case "plugin-run":
 		var in dispatchInput
 		check(json.NewDecoder(os.Stdin).Decode(&in))
-		require(in.Template == "explore" || in.Template == "develop", "unknown_template")
+		require(in.Template != "", "unknown_template")
 		name, req, prompt, timeoutSeconds = in.Template, in.Request, in.Prompt, in.TimeoutSeconds
 		mode, confirm = in.Debug, in.ConfirmDebug
 		readOnly = in.ReadOnly
+		upgrade = in.Upgrade
 	case "plugin-send":
 		var in repairInput
 		check(json.NewDecoder(os.Stdin).Decode(&in))
 		t := get(in.Parent)
-		require(t.Project != "" && t.Thread != "" && t.Finished != 0 && (t.Template == "explore" || t.Template == "develop"), "invalid_parent")
+		require(t.Project != "" && t.Thread != "" && t.Finished != 0, "invalid_parent")
 		thread, parent, req, prompt, timeoutSeconds = t.Thread, t.ID, in.Request, in.Prompt, in.TimeoutSeconds
 		mode, confirm = in.Debug, in.ConfirmDebug
 		readOnly = in.ReadOnly
+		upgrade = in.Upgrade
 	default:
 		panic("unknown_operation")
 	}
@@ -188,7 +192,7 @@ func pluginOperation(cmd string) {
 		limit.check(g, now())
 	}
 	cli = g.CLI
-	t, fresh := reserveLimited(req, thread, parent, name, prompt, "", false, g.Revision, timeoutSeconds, mode, confirm, readOnly, limit.upstreamLimit)
+	t, fresh := reserveChoice(req, thread, parent, name, prompt, "", false, g.Revision, timeoutSeconds, mode, confirm, readOnly, upgrade, limit.upstreamLimit)
 	t = handoff(t, fresh, prompt)
 	printJSON(obj{"relayfinch": "accepted", "task": t.ID, "task_id": t.ID, "request_id": t.Request, "accepted": true, "state": t.State})
 }

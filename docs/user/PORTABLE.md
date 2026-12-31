@@ -40,6 +40,32 @@ Windows 主程序和插件 ZIP 必须来自同一次构建。对已有许可的�
 
 **外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。不要向对话粘贴密钥。
 
+### 为主控配置任务指南
+
+安装目录的 `config/tasks/` 存放用户定义。首次初始化提供 `explore.yaml` 和 `develop.yaml`，可直接修改或新增文件。工作区根目录的 `.relayfinch/tasks/` 用于项目定义。同名时采用项目整份文件，删除项目文件后恢复用户定义。两处都没有则拒绝派发。无效定义应先修复，不会静默回退。请使用普通文件和目录。
+
+例如在项目中新增 `.relayfinch/tasks/audit.yaml`，然后让主控“用 audit 只读核对这次修改对升级流程的影响”。
+
+```yaml
+name: audit
+description: 检查变更的兼容性
+model: ds-flash
+effort: low
+upgrade: high
+input: 变更范围、已有版本与兼容目标
+steps:
+  - 明确要对比的版本和允许查看的路径
+  - 创建只读委派，要求列出受影响的调用方
+  - 核对证据，列出需要补测的升级路径
+output: 受影响的调用方、文件位置及未验证项
+```
+
+八个字段均需提供，`name` 与文件名去掉 `.yaml` 后相同。当前模型别名为 `ds-flash`，等级从低到高为 `none`、`low`、`high`、`max`，加强档可与默认档相同。主控用 `relayfinch_probe(include_tasks=true)` 查看来源和步骤，按需编写具体指令。Worker 不会自动收到这些字段的原文。首派和续派各自默认使用 `effort`，主控可在任一次选择 `upgrade=true`。失败不会自动升级。详情中的 `template_source`、`model`、`effort` 和 `upgrade` 可用于复核。
+
+任务文件不授予权限。探查时请明确要求只读，主控须传 `read_only=true`。预置 `explore` 保持只读，`develop` 仍须有写许可或显式收窄。自定义任务默认受本次上游和项目许可限制。项目文件不得指定权限、脚本、凭证或接收方。
+
+升级不会覆盖已有文件。旧版用户文件可继续使用，原只读限制在项目覆盖和续派时仍有效。迁移自定义只读任务前，先确认调用方每次显式收窄为只读，否则保留旧文件。迁移时添加 `name`、`description` 和 `steps`，移除 `permission`，将旧输出中的过程要求改为给主控的步骤。不要混用两种格式。
+
 ### 0.3.1 凭证诊断
 
 Windows 主程序按进程、当前用户、系统的顺序读取 `OPENCODE_API_KEY`，跳过缺失或全空白的值。读取失败时停止查找，避免悄悄换用另一个账户。Linux 使用进程环境。插件不再向主程序转发密钥。
