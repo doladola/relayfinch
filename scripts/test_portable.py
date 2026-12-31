@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import struct
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
@@ -12,6 +13,19 @@ import time
 import unittest
 import zipfile
 import runpy
+
+
+def pe_subsystem(path):
+    """Read the PE Optional Header Subsystem field from a built Windows binary."""
+    with path.open("rb") as binary:
+        binary.seek(0x3C)
+        pe_offset, = struct.unpack("<I", binary.read(4))
+        binary.seek(pe_offset)
+        if binary.read(4) != b"PE\0\0":
+            raise ValueError("invalid PE signature")
+        # COFF file header, then 68 bytes to Subsystem in PE32 and PE32+.
+        binary.seek(20 + 68, os.SEEK_CUR)
+        return struct.unpack("<H", binary.read(2))[0]
 
 
 class Portable(unittest.TestCase):
@@ -79,6 +93,7 @@ class Portable(unittest.TestCase):
                 finally:
                     self.assertFalse(server("stop")["running"])
                 return
+            self.assertEqual(pe_subsystem(exe), 3, "CLI must retain its console")
             # A disposable USERPROFILE does not isolate HKCU. Test the release
             # executable with a process key, then replace only registry I/O
             # in a temporary build for the missing-environment cases.
@@ -106,6 +121,8 @@ class Portable(unittest.TestCase):
             (plugin / "adapter.yaml").write_text(config.read_text())
             adapter = plugin / json.loads((plugin / "mcp.json").read_text())["mcpServers"]["relayfinch"]["command"]
 
+            self.assertEqual(pe_subsystem(adapter), 2, "stdio adapter must start without a console")
+
             def call(name, args, thread="thread-a"):
                 messages = [
                     dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
@@ -122,9 +139,9 @@ class Portable(unittest.TestCase):
                             if "id" in msg:
                                 result = json.loads(proc.stdout.readline())
                                 if msg["id"] == 2:
-                                    tools = result["result"]["tools"]
-                                    self.assertEqual(len(tools), 8)
-                                    self.assertIn("relayfinch_request_consent", [t["name"] for t in tools])
+                                    names = [tool["name"] for tool in result["result"]["tools"]]
+                                    self.assertEqual(len(names), 7)
+                                    self.assertNotIn("relayfinch_request_consent", names)
                         return result
                     finally:
                         proc.stdin.close()
@@ -142,12 +159,6 @@ class Portable(unittest.TestCase):
             self.assertNotIn("synthetic-user-credential", str(first))
             self.assertNotIn(sentinel, str(first))
             self.assertIn("dispatch_enabled", str(first))
-            self.assertFalse((app / "data/ledger.sqlite").exists())
-            # Reject a caller-supplied directory before opening any dialog.
-            self.assertIn("invalid_consent_input", str(call("request_consent", {"dir": str(home)})))
-            mismatch = subprocess.run([exe, "project-consent", "workspace-write", home], **opts)
-            self.assertNotEqual(mismatch.returncode, 0)
-            self.assertIn("workspace_changed", mismatch.stderr)
             self.assertFalse((app / "data/ledger.sqlite").exists())
             manual = None
             if bound:
@@ -251,8 +262,7 @@ class Portable(unittest.TestCase):
                     time.sleep(.1)
                 servers = ask(4, "mcpServerStatus/list", threadId=tid)["data"]
                 server, = [s for s in servers if "relayfinch_probe" in s["tools"]]
-                self.assertEqual(len(server["tools"]), 8)
-                self.assertIn("relayfinch_request_consent", server["tools"])
+                self.assertEqual(len(server["tools"]), 7)
                 result = ask(5, "mcpServer/tool/call", threadId=tid, server=server["name"],
                              tool="relayfinch_probe", arguments={})
                 probe = json.loads(result["content"][0]["text"])

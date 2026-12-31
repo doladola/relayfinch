@@ -9,8 +9,6 @@ import (
 	"syscall"
 )
 
-func confirmProject(identity, string) bool { return false }
-
 func findCodex(_ string) string {
 	path, err := exec.LookPath("codex")
 	if err != nil {

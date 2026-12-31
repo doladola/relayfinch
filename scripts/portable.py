@@ -39,7 +39,7 @@ def build(output):
             if len(json.loads(tools)) != 7:
                 raise RuntimeError("Unexpected tool count")
             adapter = base / "adapter.exe"
-            subprocess.run([*flags, "-ldflags", "-X main.version=" + version,
+            subprocess.run([*flags, "-ldflags", "-H=windowsgui -X main.version=" + version,
                             "-o", adapter, "./plugins/codex"], cwd=ROOT, env=env, check=True)
             source = ROOT / "plugins/codex"
             manifest = json.loads((source / "plugin.json").read_bytes())

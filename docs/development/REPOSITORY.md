@@ -129,8 +129,8 @@
 | --- | --- | --- |
 | `scripts/worker-test.ps1` | Windows Worker 离线工具入口，限制 `go`、`gofmt`、`python`、`uv` 的查找、缓存和隔离环境。 | `AGENTS.md`、`docs/development/TESTING.md`、手工与 `test_worker_tools.py`。 |
 | `scripts/test-issue.ps1` | PowerShell Issue 工作流回归，使用临时 Git 仓库和模拟 GitHub。 | `.github/workflows/offline.yml`、手工。 |
-| `scripts/portable.py` | 构建独立主程序和 Windows Codex ZIP。 | CI、手工 |
-| `scripts/test_portable.py` | 临时目录离线验收便携产物、服务生命周期和插件按需启动。Windows 实际任务注册另见[原生验收](PORTABLE.md)。 | CI、手工 |
+| `scripts/portable.py` | 构建独立主程序和 Windows Codex ZIP，保留前台 CLI 控制台并为 stdio 适配器关闭控制台。 | CI、手工 |
+| `scripts/test_portable.py` | 在临时目录验收便携产物、Windows PE 子系统、服务生命周期和插件按需启动。Windows 实际任务注册另见[原生验收](PORTABLE.md)。 | CI、手工 |
 | `scripts/probe_codex_permissions.py` | 在临时 Home 验证 Codex 与合成 MCP 服务的[权限元数据和表单交互](CODEX_PERMISSIONS.md)。 | 手工，不随产品发布。 |
 | `scripts/test_probe_codex_permissions.py` | 用合成 App Server 和 MCP 夹具验证拒绝、超时、隔离和清理。 | CI、手工 |
 | `scripts/probe_plugin_zip.py` | 比较 Skill ZIP 的 CLI 安装路径。加 `--mcp` 单独构建并验证 Windows stdio 插件，夹具位于 `scripts/testdata/mcp-probe/main.go`。 | 手工实验，不随产品发布。 |
@@ -154,7 +154,7 @@
 <!-- repository-guide:skills -->
 | 路径 | 角色 | 是否随包 |
 | --- | --- | --- |
-| `plugins/codex/skills/relayfinch/` | 便携版 Codex 工具调用与授权边界。适配器在七个核心工具之外注册本机确认工具 `relayfinch_request_consent`，由 [Windows 主程序](../../cmd/relayfinch/consent_windows.go) 显示对话框。 | 是（独立 ZIP） |
+| `plugins/codex/skills/relayfinch/` | 便携版 Codex 工具调用与授权边界。 | 是（独立 ZIP） |
 | `plugin/skills/relayfinch/` | 插件任务 Skill：在已授权项目中调用插件工具探查、派发、跟踪、返工和验收；含 `SKILL.md`。 | 是（插件包） |
 | `plugin/skills/setup/` | 首次安装、主机/项目授权、凭证、自检和通知诊断 Skill；`plugin.json` 的 `onboardingSkill` 指向它；含 `SKILL.md`。 | 是（插件包） |
 | `.agents/skills/relayfinch-dev/` | 源码仓库开发迭代 Skill：Issue、工作树、验证、CI、发布与安装；含 `SKILL.md`。 | 否（仅仓库） |

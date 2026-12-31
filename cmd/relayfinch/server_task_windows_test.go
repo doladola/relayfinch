@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,6 +44,9 @@ func TestServerTaskDefinition(t *testing.T) {
 func TestServerTaskXMLHidesWindow(t *testing.T) {
 	path, sid := `C:\应用 & Test\relayfinch.exe`, "S-1-5-21-123"
 	data := taskXML(path, sid)
+	if !strings.Contains(data, `version="1.6"`) {
+		t.Fatal(data)
+	}
 	if !strings.Contains(data, "</WorkingDirectory><HideAppWindow>true</HideAppWindow></Exec>") {
 		t.Fatal(data)
 	}
@@ -59,22 +64,26 @@ func TestServerTaskXMLHidesWindow(t *testing.T) {
 	}
 }
 
-func TestLegacyUpdateRequiresConsent(t *testing.T) {
-	path := `C:\应用 A\relayfinch.exe`
-	prompts := 0
-	ask := func(_, body string) bool {
-		prompts++
-		if !strings.Contains(body, path) {
-			t.Fatal(body)
-		}
-		return false
+func TestServerTaskLegacyRejectsRun(t *testing.T) {
+	path, sid := `C:\应用 & Test\relayfinch.exe`, "S-1-5-21-123"
+	current := taskXML(path, sid)
+	legacy := strings.Replace(strings.Replace(current, `version="1.6"`, `version="1.2"`, 1), "<HideAppWindow>true</HideAppWindow>", "", 1)
+	for _, action := range []string{"run", "verify"} {
+		expectPanic(t, "server_install_required", func() { taskUpgrade(action, legacy, path, sid, true) })
 	}
-	t.Setenv("RELAYFINCH_DESKTOP", "")
-	expectPanic(t, "server_registration_mismatch", func() { confirmLegacyUpdate(path, ask) })
-	t.Setenv("RELAYFINCH_DESKTOP", "1")
-	expectPanic(t, "server_update_cancelled", func() { confirmLegacyUpdate(path, ask) })
-	if prompts != 1 {
-		t.Fatal(prompts)
+	if !taskUpgrade("install", legacy, path, sid, true) {
+		t.Fatal("explicit install did not upgrade owned legacy task")
+	}
+	if taskUpgrade("remove", legacy, path, sid, true) {
+		t.Fatal("uninstall must not upgrade")
+	}
+	if taskUpgrade("run", current, path, sid, true) {
+		t.Fatal("current hidden task needs no upgrade")
+	}
+	expectPanic(t, "server_registration_mismatch", func() { taskUpgrade("install", legacy, path, sid, false) })
+	unknown := strings.Replace(legacy, "<Arguments>serve</Arguments>", "<Arguments>other</Arguments>", 1)
+	for _, action := range []string{"install", "remove", "run"} {
+		expectPanic(t, "server_registration_mismatch", func() { taskUpgrade(action, unknown, path, sid, true) })
 	}
 }
 
@@ -135,6 +144,65 @@ func TestConsoleBackgroundCommandsHidden(t *testing.T) {
 	if proxy.SysProcAttr == nil || proxy.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 {
 		t.Fatal("worker proxy", proxy.SysProcAttr)
 	}
+}
+
+var getConsoleWindow = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow")
+
+func TestConsoleHiddenChildStreams(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestConsoleHiddenChildHelper$")
+	hideWindow(cmd)
+	cmd.Env = append(os.Environ(), "RF_TEST_CONSOLE_HELPER=1")
+	cmd.Stdin = strings.NewReader("synthetic-stdin")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("hidden child failed: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
+	}
+	for _, want := range []string{"console=0", "stdin=15"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout missing %q: %s", want, stdout.String())
+		}
+	}
+	if !strings.Contains(stderr.String(), "stderr=ok") {
+		t.Fatalf("stderr: %s", stderr.String())
+	}
+	failing := exec.Command(os.Args[0], "-test.run=^TestConsoleHiddenChildHelper$")
+	hideWindow(failing)
+	failing.Env = append(os.Environ(), "RF_TEST_CONSOLE_HELPER=1", "RF_TEST_CONSOLE_EXIT=7")
+	var failOut bytes.Buffer
+	failing.Stdout = &failOut
+	failing.Stderr = &failOut
+	err := failing.Run()
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 7 || !strings.Contains(failOut.String(), "console=0 exit=7") {
+		t.Fatalf("hidden exit code = %v, output: %s", err, failOut.String())
+	}
+}
+
+func TestConsoleHiddenChildHelper(t *testing.T) {
+	if os.Getenv("RF_TEST_CONSOLE_HELPER") != "1" {
+		t.Skip("helper process")
+	}
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hwnd, _, _ := getConsoleWindow.Call()
+	if hwnd != 0 {
+		t.Fatalf("child attached to console window: %#x", hwnd)
+	}
+	if code := os.Getenv("RF_TEST_CONSOLE_EXIT"); code != "" {
+		fmt.Fprintf(os.Stdout, "console=%d exit=%s\n", hwnd, code)
+		fmt.Fprintln(os.Stderr, "stderr=ok")
+		n, err := strconv.Atoi(code)
+		if err != nil {
+			os.Exit(9)
+		}
+		os.Exit(n)
+	}
+	fmt.Fprintf(os.Stdout, "console=%d stdin=%d\n", hwnd, len(data))
+	fmt.Fprintln(os.Stderr, "stderr=ok")
 }
 
 // Explicit opt-in only. Never call install or edit the user's PATH here.

@@ -85,21 +85,11 @@ var offlineHostCheck = func() {
 }
 
 func manageProject(args []string) {
-	manageProjectWithPrompt(args, confirmProject)
-}
-
-func manageProjectWithPrompt(args []string, prompt func(identity, string) bool) {
 	id := localIdentity()
 	require(!within(id.dir, root) && !within(root, id.dir), "workspace_overlaps_private_state")
 	switch args[0] {
-	case "project-authorize", "project-consent":
-		desktop := args[0] == "project-consent"
-		require(len(args) == 3 && (args[1] == "read-only" || args[1] == "workspace-write"), "explicit_project_consent_required")
-		if desktop {
-			require(portable == "yes" && runtime.GOOS == "windows" && args[2] == id.dir && workspace == id.dir, "workspace_changed")
-		} else {
-			require(args[2] == "confirm-opencode-go", "explicit_project_consent_required")
-		}
+	case "project-authorize":
+		require(len(args) == 3 && (args[1] == "read-only" || args[1] == "workspace-write") && args[2] == "confirm-opencode-go", "explicit_project_consent_required")
 		safeProject(id.dir)
 		require(cli != "", "missing_codex")
 		program := physicalWorkspace(cli)
@@ -108,22 +98,13 @@ func manageProjectWithPrompt(args []string, prompt func(identity, string) bool) 
 		}
 		require(!within(id.dir, program), "project_program_blocked")
 		build := projectBuild(program)
-		if desktop && !prompt(id, args[1]) {
-			printJSON(obj{"granted": false, "permission": args[1]})
-			return
-		}
 		offlineHostCheck()
 		require(build == projectBuild(program) && localIdentity() == id, "host_changed")
-		safeProject(id.dir)
 		g := projectGrant{Host: id.host, User: id.uid, Directory: id.dir, Provider: provider, Endpoint: endpoint, Model: model, Data: transferScope, Permission: args[1], CLI: program, Binary: exe, Build: build, Revision: uid(), Checked: now()}
 		g.HostCheck = hostCheck(g)
 		openDB()
 		defer db.Close()
 		setFlag(id.projectKey(), encode(g))
-		if desktop {
-			printJSON(obj{"granted": true, "permission": g.Permission})
-			return
-		}
 		printJSON(g)
 	case "project-revoke":
 		require(len(args) == 1, "invalid_arguments")

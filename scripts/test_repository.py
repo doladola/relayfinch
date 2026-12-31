@@ -361,13 +361,6 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
-    def test_desktop_consent_entry(self):
-        for name in (GUIDE, "plugins/codex/skills/relayfinch/SKILL.md",
-                     "plugins/codex/main_windows.go", "docs/user/PORTABLE.md"):
-            with self.subTest(name=name):
-                self.assertIn("relayfinch_request_consent", (ROOT / name).read_text(encoding="utf8"))
-        self.assertTrue((ROOT / "cmd/relayfinch/consent_windows.go").is_file())
-
     def test_permission_probe_documentation(self):
         guide = (ROOT / GUIDE).read_text(encoding="utf8")
         doc = (ROOT / "docs/development/CODEX_PERMISSIONS.md").read_text(encoding="utf8")
@@ -375,6 +368,12 @@ class RepositoryGuideTests(unittest.TestCase):
             self.assertIn(f"scripts/{name}", guide)
             self.assertIn(name, doc)
             self.assertTrue((ROOT / "scripts" / name).is_file())
+
+    def test_portable_console_roles(self):
+        guide = (ROOT / GUIDE).read_text(encoding="utf8")
+        self.assertIn("前台 CLI 控制台", guide)
+        self.assertIn("Windows PE 子系统", guide)
+        self.assertIn("-H=windowsgui", (ROOT / "scripts/portable.py").read_text(encoding="utf8"))
 
     def test_scheduler_acceptance_is_opt_in(self):
         native = ROOT / "cmd/relayfinch/server_task_windows_test.go"

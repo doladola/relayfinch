@@ -66,10 +66,27 @@ func matchesLegacyTask(data, path, sid string) bool {
 	return ok && !hidden
 }
 
-func confirmLegacyUpdate(path string, prompt func(string, string) bool) {
-	require(os.Getenv("RELAYFINCH_DESKTOP") == "1", "server_registration_mismatch")
-	require(prompt("RelayFinch · 更新后台启动方式",
-		"允许更新已注册的 Windows 计划任务，隐藏后台服务的终端窗口吗？\n\n"+displayPath(path)+"\n\n仍仅在需要时以当前用户运行。不会修改 PATH、项目许可或开机启动设置。"), "server_update_cancelled")
+// taskUpgrade reports whether the registered task must be upgraded to hide
+// its window. A legacy task (valid definition without HideAppWindow) may only
+// be upgraded by an explicit install when both the ownership receipt and the
+// legacy definition match. Automatic run/verify paths never upgrade or prompt;
+// the actual portable CLI for explicit installation is "relayfinch.exe install"
+// (the "server" subcommand accepts only start/restart/status/stop).
+func taskUpgrade(action, xmlText, path, sid string, owned bool) bool {
+	if matchesTask(xmlText, path, sid) {
+		return false
+	}
+	require(owned && matchesLegacyTask(xmlText, path, sid), "server_registration_mismatch")
+	switch action {
+	case "install":
+		return true
+	case "remove":
+		// Safe uninstall still removes an owned legacy task.
+		return false
+	default:
+		require(false, "server_install_required")
+		return false
+	}
 }
 
 func schedulerTask(action string) {
@@ -122,28 +139,16 @@ func schedulerTask(action string) {
 	def := must(oleutil.GetProperty(task, "Xml"))
 	defer def.Clear()
 	xmlText := def.ToString()
-	if !matchesTask(xmlText, exe, sid) {
-		require(owned && matchesLegacyTask(xmlText, exe, sid), "server_registration_mismatch")
-		if action == "run" {
-			confirmLegacyUpdate(exe, desktopConfirm)
-			// Re-read after the user interaction. Never create a missing task.
-			fresh := must(oleutil.CallMethod(folder, "GetTask", name))
-			defer fresh.Clear()
-			current := must(oleutil.GetProperty(fresh.ToIDispatch(), "Xml"))
-			defer current.Clear()
-			require(current.ToString() == xmlText && string(must(os.ReadFile(receipt))) == name, "server_registration_mismatch")
-		}
-		if action == "install" || action == "run" {
-			// The receipt and legacy definition both matched this installation.
-			// Upgrade it atomically; never overwrite an unverified task.
-			updated, err := oleutil.CallMethod(folder, "RegisterTask", name, taskXML(exe, sid), 4, sid, nil, 3)
-			require(err == nil, "server_registration_failed")
-			defer updated.Clear()
-			updatedDef := must(oleutil.GetProperty(updated.ToIDispatch(), "Xml"))
-			defer updatedDef.Clear()
-			require(matchesTask(updatedDef.ToString(), exe, sid), "server_registration_mismatch")
-			task = updated.ToIDispatch()
-		}
+	if taskUpgrade(action, xmlText, exe, sid, owned) {
+		// The receipt and legacy definition both matched this installation.
+		// TASK_UPDATE (4) only; never create or overwrite an unverified task.
+		updated, err := oleutil.CallMethod(folder, "RegisterTask", name, taskXML(exe, sid), 4, sid, nil, 3)
+		require(err == nil, "server_registration_failed")
+		defer updated.Clear()
+		updatedDef := must(oleutil.GetProperty(updated.ToIDispatch(), "Xml"))
+		defer updatedDef.Clear()
+		require(matchesTask(updatedDef.ToString(), exe, sid), "server_registration_mismatch")
+		task = updated.ToIDispatch()
 	}
 	switch action {
 	case "install":
