@@ -46,6 +46,8 @@ TOOL_DEFINITION = {
         "additionalProperties": True,
     },
 }
+START_TOOL = "fixture_start"
+WAIT_TOOL = "fixture_wait"
 STATUSES = {
     "not_attempted",
     "pending",
@@ -547,7 +549,7 @@ def _new_temp_root():
     raise OSError("unable to create isolated temporary workspace")
 
 
-def _attempt_call(session, workspace, action, timeout):
+def _attempt_call(session, workspace, action, timeout, deferred=False):
     fixture = error = None
     timed_out = False
     try:
@@ -560,6 +562,13 @@ def _attempt_call(session, workspace, action, timeout):
         thread_id = thread.get("id") if isinstance(thread, dict) else None
         if not isinstance(thread_id, str) or not thread_id:
             raise ValueError("missing thread id")
+        if deferred:
+            ack = session.ask("mcpServer/tool/call", {
+                "threadId": thread_id, "server": SERVER_NAME, "tool": START_TOOL,
+                "arguments": dict(SPOOF_ARGUMENTS),
+            }, timeout)
+            if ack.get("content") != [{"type": "text", "text": "accepted"}]:
+                raise ValueError("missing deferred receipt")
         session.begin(thread_id, action)
         try:
             call = session.ask(
@@ -567,7 +576,7 @@ def _attempt_call(session, workspace, action, timeout):
                 {
                     "threadId": thread_id,
                     "server": SERVER_NAME,
-                    "tool": TOOL_NAME,
+                    "tool": WAIT_TOOL if deferred else TOOL_NAME,
                     "arguments": dict(SPOOF_ARGUMENTS),
                 },
                 timeout,
@@ -639,11 +648,12 @@ def _finalize(report, state_path):
     )
 
 
-def _run_experiment(root, codex_command, actions, timeout):
+def _run_experiment(root, codex_command, actions, timeout, deferred):
     layout = _write_configuration(root, timeout, actions)
     report = {
         "probe": "codex_permission_probe",
         "version": 1,
+        "deferred": deferred,
         "execution": {
             "client": "synthetic_app_server_client",
             "real_gui": False,
@@ -719,7 +729,7 @@ def _run_experiment(root, codex_command, actions, timeout):
             if abort:
                 break
             fixture, records, error, timed_out = _attempt_call(
-                session, layout["workspace"], action, timeout
+                session, layout["workspace"], action, timeout, deferred
             )
             scenario = report["scenarios"][index]
             scenario.update({
@@ -741,12 +751,12 @@ def _run_experiment(root, codex_command, actions, timeout):
     return report
 
 
-def run_experiment(codex_command, *, actions=ACTIONS, timeout=30.0):
+def run_experiment(codex_command, *, actions=ACTIONS, timeout=30.0, deferred=False):
     codex_command = tuple(str(part) for part in codex_command)
     actions = tuple(actions)
     root = _new_temp_root()
     try:
-        report = _run_experiment(root, codex_command, actions, float(timeout))
+        report = _run_experiment(root, codex_command, actions, float(timeout), deferred)
     finally:
         removed = _cleanup_tree(root)
     report["workspace_cleanup"] = "removed" if removed else "deferred"
@@ -869,6 +879,7 @@ def _handle_fixture_call(state, state_path, channel, message, timeout, lifetime_
 
 def serve_fixture(state_path, elicit_timeout, max_lifetime):
     state_path.parent.mkdir(parents=True, exist_ok=True)
+    pending = set()
     state = {"initialize": None, "calls": []}
     try:
         previous = json.loads(state_path.read_text(encoding="utf8"))
@@ -908,9 +919,25 @@ def serve_fixture(state_path, elicit_timeout, max_lifetime):
                 continue
             elif method == "tools/list":
                 _write(sys.stdout, {
-                    "jsonrpc": "2.0", "id": request_id, "result": {"tools": [TOOL_DEFINITION]},
+                    "jsonrpc": "2.0", "id": request_id, "result": {"tools": [TOOL_DEFINITION, dict(TOOL_DEFINITION, name=START_TOOL),
+                                                 dict(TOOL_DEFINITION, name=WAIT_TOOL)]},
                 })
             elif method == "tools/call":
+                params = message.get("params") or {}
+                tool = params.get("name")
+                if tool in (START_TOOL, WAIT_TOOL):
+                    thread = (params.get("_meta") or {}).get("threadId")
+                    valid = isinstance(thread, str) and bool(thread)
+                    if tool == START_TOOL or not valid or thread not in pending:
+                        accepted = valid and tool == START_TOOL and thread not in pending
+                        if accepted:
+                            pending.add(thread)
+                        content = [{"type": "text", "text": "accepted" if accepted else "unavailable"}]
+                        _write(sys.stdout, {"jsonrpc": "2.0", "id": request_id,
+                                            "result": {"content": content, "isError": not accepted}})
+                        continue
+                    pending.remove(thread)
+                    params["name"] = TOOL_NAME
                 sequence += 1
                 _handle_fixture_call(
                     state, state_path, channel, message, elicit_timeout, lifetime_end, sequence
@@ -929,6 +956,7 @@ def serve_fixture(state_path, elicit_timeout, max_lifetime):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deferred", action="store_true", help="collect on a separate call after acceptance")
     parser.add_argument("--codex", help="trusted native Codex executable (absolute path)")
     parser.add_argument("--actions", nargs="+", choices=ACTIONS, default=list(ACTIONS))
     parser.add_argument("--timeout", type=float, default=30.0)
@@ -953,7 +981,7 @@ def main(argv=None):
         codex = validate_codex(args.codex)
     except ValueError as exc:
         parser.error(str(exc))
-    report = run_experiment([str(codex)], actions=tuple(args.actions), timeout=args.timeout)
+    report = run_experiment([str(codex)], actions=tuple(args.actions), timeout=args.timeout, deferred=args.deferred)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["ok"] else 1
 

@@ -364,6 +364,8 @@ class RepositoryGuideTests(unittest.TestCase):
     def test_permission_probe_documentation(self):
         guide = (ROOT / GUIDE).read_text(encoding="utf8")
         doc = (ROOT / "docs/development/CODEX_PERMISSIONS.md").read_text(encoding="utf8")
+        self.assertIn("--deferred", doc)
+        self.assertIn("approval_timeout_seconds", doc)
         for name in ("probe_codex_permissions.py", "test_probe_codex_permissions.py"):
             self.assertIn(f"scripts/{name}", guide)
             self.assertIn(name, doc)

@@ -24,15 +24,16 @@ var efforts = []string{"none", "low", "high", "max"}
 var baseURL = endpoint
 
 type settings struct {
-	Max     int    `yaml:"max_active"`
-	Start   int    `yaml:"startup_timeout_seconds"`
-	Timeout int    `yaml:"task_timeout_seconds"`
-	Grace   int    `yaml:"interrupt_grace_seconds"`
-	Hook    int    `yaml:"hook_timeout_seconds"`
-	Default string `yaml:"default_model"`
-	Repairs int    `yaml:"max_repairs"`
-	Wake    bool   `yaml:"auto_wake"`
-	Paid    bool   `yaml:"allow_paid_fallback"`
+	ApprovalTimeout int    `yaml:"approval_timeout_seconds"`
+	Max             int    `yaml:"max_active"`
+	Start           int    `yaml:"startup_timeout_seconds"`
+	Timeout         int    `yaml:"task_timeout_seconds"`
+	Grace           int    `yaml:"interrupt_grace_seconds"`
+	Hook            int    `yaml:"hook_timeout_seconds"`
+	Default         string `yaml:"default_model"`
+	Repairs         int    `yaml:"max_repairs"`
+	Wake            bool   `yaml:"auto_wake"`
+	Paid            bool   `yaml:"allow_paid_fallback"`
 }
 type preset struct {
 	Model, Permission, Effort, Upgrade, Input, Output string
@@ -112,7 +113,9 @@ func configure(dir string) {
 		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
 		require(err == nil && info.Mode().IsRegular(), "missing_resources")
 	}
+	cfg = settings{ApprovalTimeout: 120}
 	load(filepath.Join(dir, "settings.yaml"), &cfg)
+	require(cfg.ApprovalTimeout > 0 && cfg.ApprovalTimeout <= 86400, "invalid_settings")
 	require(cfg.Max > 0 && cfg.Max <= 100 && cfg.Start > 0 && cfg.Timeout > 0 && cfg.Grace > 0 && cfg.Hook > 0 && cfg.Start <= 300 && cfg.Timeout <= 86400 && cfg.Grace <= 300 && cfg.Hook <= 86400 && cfg.Default == "ds-flash" && cfg.Repairs == 2 && !cfg.Wake && !cfg.Paid, "invalid_settings")
 	var m struct {
 		Models map[string]struct {
