@@ -1,6 +1,11 @@
+name: explore
+description: Investigate a scoped question about the codebase
 model: ds-flash
-permission: read-only
 effort: low
 upgrade: high
-input: Question and scope
-output: Report conclusions, file locations, evidence and uncertainties
+input: Question, relevant paths and evidence needed
+steps:
+  - Narrow the question and identify which files may be examined.
+  - Request read-only execution and specify the evidence to collect.
+  - Verify the cited locations and separate findings from assumptions.
+output: Conclusions, file locations, supporting evidence and remaining uncertainties

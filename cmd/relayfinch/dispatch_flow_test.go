@@ -260,8 +260,8 @@ func TestMCPOfflineBoundary(t *testing.T) {
 					if got := str(sub(unpack(data), "reasoning"), "effort"); got != want {
 						t.Errorf("wire effort %q, want %q", got, want)
 					}
-					if write && !strings.Contains(data, "8 discovery commands") {
-						t.Error("missing develop guidance")
+					if strings.Contains(data, "8 discovery commands") {
+						t.Error("template guidance leaked into worker prompt")
 					}
 					tool(w, cmd)
 					return

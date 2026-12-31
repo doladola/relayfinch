@@ -7,7 +7,6 @@ import (
 	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 )
 
@@ -28,6 +27,8 @@ type task struct {
 	Project                                                                              string `json:",omitempty"`
 	WorkspaceKey                                                                         string `json:",omitempty"`
 	ID, Request, Parent, Home, Thread, Turn, Model, Effort, Permission, Template, Config string
+	TemplateSource                                                                       string `json:",omitempty"`
+	Upgrade                                                                              bool   `json:",omitempty"`
 	State, Phase, Reason, Delivery, Summary                                              string
 	Baseline, Cumulative                                                                 obj
 	Usage                                                                                obj
@@ -107,9 +108,15 @@ func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write 
 	return reserveDebug(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, "", false)
 }
 func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm bool) (*task, bool) {
-	return reserveLimited(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, mode, confirm, false, upstreamLimit{})
+	return reserveDebugUpgrade(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, mode, confirm, false)
+}
+func reserveDebugUpgrade(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm, upgrade bool) (*task, bool) {
+	return reserveChoice(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, mode, confirm, false, upgrade, upstreamLimit{})
 }
 func reserveLimited(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm, readOnly bool, limit upstreamLimit) (*task, bool) {
+	return reserveChoice(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, mode, confirm, readOnly, false, limit)
+}
+func reserveChoice(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm, readOnly, upgrade bool, limit upstreamLimit) (*task, bool) {
 	if root != "" && exists(corePath("state.json")) {
 		reservation := coreLock("reservation", 5*time.Second)
 		require(reservation != nil, "core_busy_not_accepted")
@@ -137,6 +144,9 @@ func reserveLimited(req, thread, parent, name, prompt, effort string, write bool
 	if readOnly {
 		identity = append(identity, "read-only")
 	}
+	if upgrade {
+		identity = append(identity, "upgrade")
+	}
 	hash := digest(identity)
 	tx := must(db.Begin())
 	defer tx.Rollback()
@@ -155,8 +165,7 @@ func reserveLimited(req, thread, parent, name, prompt, effort string, write bool
 		check(tx.QueryRow("select digest from tasks where id=?", old.ID).Scan(&d))
 		require(hash == d, "request_conflict")
 		if timeoutSeconds != nil {
-			p, ok := tasks[old.Template]
-			require(ok && old.Template == "develop" && p.Permission == "workspace-write", "invalid_timeout")
+			require(old.Template == "develop", "invalid_timeout")
 		}
 		return old, false
 	}
@@ -207,8 +216,10 @@ func reserveLimited(req, thread, parent, name, prompt, effort string, write bool
 	} else {
 		require(parent == "", "invalid_parent")
 	}
-	p, ok := tasks[name]
+	def, ok := resolveTask(workspace, name)
 	require(ok, "unknown_task")
+	p := def.preset
+	require(p.Model == cfg.Default && validEffort(p.Effort) && validEffort(p.Upgrade) && effortRank(p.Upgrade) >= effortRank(p.Effort), "invalid_task")
 	if write {
 		require(name == "", "template_permission")
 		p.Permission = "workspace-write"
@@ -216,24 +227,44 @@ func reserveLimited(req, thread, parent, name, prompt, effort string, write bool
 	templatePermission := p.Permission
 	if t.Permission != "" {
 		switch {
-		case name == "" && !write:
-			p.Permission = t.Permission
 		case write:
 			require(p.Permission == t.Permission, "permission_mismatch")
-		default:
-			require(t.Permission == "read-only" || p.Permission == "workspace-write", "permission_mismatch")
+		case name == "":
 			p.Permission = t.Permission
+		case t.Permission == "read-only":
+			p.Permission = "read-only"
+		case p.Permission == "":
+			p.Permission = t.Permission
+		case p.Permission == "read-only":
+			// Keep the template's stricter permission.
+		default:
+			require(p.Permission == t.Permission, "permission_mismatch")
 		}
 	}
 	if readOnly {
 		p.Permission = "read-only"
 	}
+	if p.Permission == "" {
+		if grant == "workspace-write" {
+			p.Permission = "workspace-write"
+		} else {
+			p.Permission = "read-only"
+		}
+	}
 	require(grant == "workspace-write" || p.Permission == "read-only", "write_not_authorized")
 	if effort == "" {
-		effort = p.Effort
+		if upgrade {
+			effort = p.Upgrade
+		} else {
+			effort = p.Effort
+		}
+	} else {
+		require(!upgrade, "invalid_effort")
 	}
-	require(slices.Contains(efforts, effort), "invalid_effort")
+	require(validEffort(effort), "invalid_effort")
 	t.Permission = p.Permission
+	t.Upgrade = upgrade
+	t.TemplateSource = def.Source
 	t.DebugMode = mode
 	t.Template = name
 	t.Effort = effort

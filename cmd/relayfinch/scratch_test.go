@@ -222,10 +222,10 @@ func TestWorkerPrompt(t *testing.T) {
 			delete(tasks, "develop")
 		}
 	}()
-	tasks["develop"] = preset{Model: "ds-flash", Permission: "workspace-write", Effort: "high", Upgrade: "max", Input: "Goal and scope", Output: "Describe edits"}
+	tasks["develop"] = preset{Model: "ds-flash", Permission: "workspace-write", Effort: "high", Upgrade: "max", Input: "Goal and scope", Output: "Describe edits", Description: "Template description", Steps: []string{"Template step"}}
 	x := &task{ID: "abc", Template: "develop"}
 	linux := workerPrompt(x, "DO-THIS", "linux")
-	if !strings.Contains(linux, "Goal and scope") || !strings.HasSuffix(linux, "\nDO-THIS") || strings.Contains(linux, "Windows tip") {
+	if strings.Contains(linux, "Goal and scope") || strings.Contains(linux, "Describe edits") || strings.Contains(linux, "Template description") || strings.Contains(linux, "Template step") || !strings.HasSuffix(linux, "\nDO-THIS") || strings.Contains(linux, "Windows tip") {
 		t.Errorf("bad linux prompt: %q", linux)
 	}
 	win := workerPrompt(x, "DO-THIS", "windows")

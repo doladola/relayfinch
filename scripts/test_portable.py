@@ -158,6 +158,32 @@ class Portable(unittest.TestCase):
             self.assertIn("missing_or_invalid_thread_id", str(call("probe", {}, "")))
             first = call("probe", {})
             self.assertEqual(first["result"]["structuredContent"]["key_source"], "user")
+            self.assertNotIn("tasks", first["result"]["structuredContent"])
+            project_tasks = work / ".relayfinch/tasks"
+            project_tasks.mkdir(parents=True)
+            user_tasks = app / "config/tasks"
+            guide = (user_tasks / "explore.yaml").read_text(encoding="utf8")
+            self.assertNotIn("permission:", guide)
+            custom = guide.replace("name: explore", "name: audit")
+            (user_tasks / "audit.yaml").write_text(custom, encoding="utf8")
+            override = project_tasks / "audit.yaml"
+            override.write_text(custom.replace("effort: low", "effort: high"), encoding="utf8")
+
+            def catalog():
+                result = call("probe", {"include_tasks": True})["result"]["structuredContent"]
+                self.assertFalse(result["service_online"])
+                return {item["name"]: item for item in result["tasks"]}
+
+            guides = catalog()
+            self.assertEqual(set(guides), {"explore", "develop", "audit"})
+            self.assertEqual(guides["audit"]["source"], "project")
+            self.assertEqual(guides["audit"]["effort"], "high")
+            self.assertTrue(guides["develop"]["steps"])
+            self.assertNotIn("permission", guides["explore"])
+            override.unlink()
+            fallback = catalog()["audit"]
+            self.assertEqual((fallback["source"], fallback["effort"]), ("user", "low"))
+            self.assertFalse((app / "data").exists())
             self.assertFalse(first["result"]["structuredContent"]["service_online"])
             self.assertNotIn("synthetic-user-credential", str(first))
             self.assertNotIn(sentinel, str(first))

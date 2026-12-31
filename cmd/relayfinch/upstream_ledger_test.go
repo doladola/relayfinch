@@ -25,9 +25,9 @@ func upstreamDB(t *testing.T) identity {
 	scope = "upstream-test-scope"
 	cfg = settings{Max: 5, Start: 20, Timeout: 1800, Grace: 10, Hook: 1920, Default: "ds-flash", Repairs: 2}
 	tasks = map[string]preset{
-		"":        {"ds-flash", "read-only", "high", "max", "Describe", "Report"},
-		"explore": {"ds-flash", "read-only", "low", "high", "Describe", "Report"},
-		"develop": {"ds-flash", "workspace-write", "max", "max", "Describe", "Report"},
+		"":        {Model: "ds-flash", Permission: "read-only", Effort: "high", Upgrade: "max", Input: "Describe", Output: "Report"},
+		"explore": {Model: "ds-flash", Permission: "read-only", Effort: "low", Upgrade: "high", Input: "Describe", Output: "Report"},
+		"develop": {Model: "ds-flash", Permission: "workspace-write", Effort: "max", Upgrade: "max", Input: "Describe", Output: "Report"},
 	}
 	id := localIdentity()
 	cli = "synthetic-codex"

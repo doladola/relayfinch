@@ -188,6 +188,10 @@ func main() {
 			}
 		case "--write":
 			opts[a] = "yes"
+		case "--upgrade":
+			_, duplicate := opts[a]
+			require((cmd == "run" || cmd == "send") && !duplicate, "invalid_upgrade")
+			opts[a] = "yes"
 		case "--request-id", "--effort", "--parent-task":
 			i++
 			require(i < len(args), "missing_value")
@@ -261,7 +265,7 @@ func main() {
 			require(id != "", "thread_required")
 			thread = id
 			pos = pos[1:]
-		} else if len(pos) > 1 || id != "" && tasks[id].Model != "" {
+		} else if len(pos) > 1 || id != "" && taskAvailable(workspace, id) {
 			name = id
 			pos = pos[1:]
 		}
@@ -283,7 +287,7 @@ func main() {
 			printJSON(reply)
 			return
 		}
-		t, fresh := reserveDebug(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "", "", timeoutSeconds, opts["--debug"], opts["--confirm-debug"] != "")
+		t, fresh := reserveDebugUpgrade(opts["--request-id"], thread, opts["--parent-task"], name, prompt, opts["--effort"], opts["--write"] != "", "", timeoutSeconds, opts["--debug"], opts["--confirm-debug"] != "", opts["--upgrade"] != "")
 		t = handoff(t, fresh, prompt)
 		printJSON(obj{"relayfinch": "accepted", "task": t.ID, "state": t.State, "thread": t.Thread})
 		return
