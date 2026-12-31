@@ -8,8 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/go-ole/go-ole"
+	"github.com/go-ole/go-ole/oleutil"
+	"golang.org/x/sys/windows"
 )
 
 func TestServerTaskDefinition(t *testing.T) {
@@ -25,10 +30,110 @@ func TestServerTaskDefinition(t *testing.T) {
 		strings.Replace(data, "</Actions>", "<Exec/></Actions>", 1),
 		strings.Replace(data, "S-1-5", "S-2-5", 1),
 		strings.Replace(data, "relayfinch.exe", "other.exe", 1),
+		strings.Replace(data, "<HideAppWindow>true</HideAppWindow>", "", 1),
+		strings.Replace(data, "<HideAppWindow>true</HideAppWindow>", "<HideAppWindow>false</HideAppWindow>", 1),
 	} {
 		if matchesTask(bad, path, "S-1-5-21-123") {
 			t.Fatal(bad)
 		}
+	}
+}
+
+func TestServerTaskXMLHidesWindow(t *testing.T) {
+	path, sid := `C:\应用 & Test\relayfinch.exe`, "S-1-5-21-123"
+	data := taskXML(path, sid)
+	if !strings.Contains(data, "</WorkingDirectory><HideAppWindow>true</HideAppWindow></Exec>") {
+		t.Fatal(data)
+	}
+	if !matchesTask(data, path, sid) || matchesLegacyTask(data, path, sid) {
+		t.Fatal("current task")
+	}
+	legacy := strings.Replace(strings.Replace(data, `version="1.6"`, `version="1.2"`, 1), "<HideAppWindow>true</HideAppWindow>", "", 1)
+	if matchesTask(legacy, path, sid) || !matchesLegacyTask(legacy, path, sid) {
+		t.Fatal("legacy task")
+	}
+	// An XML element outside the Exec action cannot satisfy the window check.
+	outside := strings.Replace(legacy, "</Settings>", "<HideAppWindow>true</HideAppWindow></Settings>", 1)
+	if matchesTask(outside, path, sid) {
+		t.Fatal("window element outside Exec")
+	}
+}
+
+func TestLegacyUpdateRequiresConsent(t *testing.T) {
+	path := `C:\应用 A\relayfinch.exe`
+	prompts := 0
+	ask := func(_, body string) bool {
+		prompts++
+		if !strings.Contains(body, path) {
+			t.Fatal(body)
+		}
+		return false
+	}
+	t.Setenv("RELAYFINCH_DESKTOP", "")
+	expectPanic(t, "server_registration_mismatch", func() { confirmLegacyUpdate(path, ask) })
+	t.Setenv("RELAYFINCH_DESKTOP", "1")
+	expectPanic(t, "server_update_cancelled", func() { confirmLegacyUpdate(path, ask) })
+	if prompts != 1 {
+		t.Fatal(prompts)
+	}
+}
+
+func TestServerTaskXMLAcceptedByScheduler(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
+		if e, ok := err.(*ole.OleError); !ok || e.Code() != 1 {
+			t.Fatal(err)
+		}
+	}
+	defer ole.CoUninitialize()
+	obj, err := oleutil.CreateObject("Schedule.Service")
+	if err != nil {
+		t.Skip("Task Scheduler COM unavailable:", err)
+	}
+	defer obj.Release()
+	service := must(obj.QueryInterface(ole.IID_IDispatch))
+	defer service.Release()
+	connected, err := oleutil.CallMethod(service, "Connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected.Clear()
+	def, err := oleutil.CallMethod(service, "NewTask", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer def.Clear()
+	path, sid := `C:\应用 & Test\relayfinch.exe`, "S-1-5-21-123"
+	set, err := oleutil.PutProperty(def.ToIDispatch(), "XmlText", taskXML(path, sid))
+	if err != nil {
+		t.Fatal("task XML rejected:", err)
+	}
+	set.Clear()
+	out, err := oleutil.GetProperty(def.ToIDispatch(), "XmlText")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Clear()
+	if !matchesTask(out.ToString(), path, sid) {
+		t.Fatal(out.ToString())
+	}
+}
+
+func TestConsoleBackgroundCommandsHidden(t *testing.T) {
+	hidden := exec.Command("synthetic")
+	hideWindow(hidden)
+	if hidden.SysProcAttr == nil || hidden.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 || hidden.SysProcAttr.CreationFlags&windows.CREATE_NEW_PROCESS_GROUP != 0 {
+		t.Fatal("hideWindow", hidden.SysProcAttr)
+	}
+	detached := exec.Command("synthetic")
+	detach(detached)
+	if detached.SysProcAttr == nil || detached.SysProcAttr.CreationFlags&(windows.CREATE_NO_WINDOW|windows.CREATE_NEW_PROCESS_GROUP) != windows.CREATE_NO_WINDOW|windows.CREATE_NEW_PROCESS_GROUP {
+		t.Fatal("detach", detached.SysProcAttr)
+	}
+	proxy := command("synthetic-home", false, "app-server", "proxy", "--sock", "synthetic.sock")
+	if proxy.SysProcAttr == nil || proxy.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 {
+		t.Fatal("worker proxy", proxy.SysProcAttr)
 	}
 }
 

@@ -250,6 +250,7 @@ func (s *portableService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	cmd := exec.CommandContext(ctx, exe, "portable-call")
 	cmd.Dir = in.Workspace
 	cmd.Env = serviceEnv(in.Workspace)
+	hideWindow(cmd)
 	if in.Name == "relayfinch_run" || in.Name == "relayfinch_send" || in.Name == "relayfinch_probe" {
 		cmd.Env = append(cmd.Env, key+"="+os.Getenv(key))
 	}

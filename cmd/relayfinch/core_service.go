@@ -84,6 +84,7 @@ func (s *coreService) handle(r coreRequest) (out coreReply) {
 		return coreReply{Error: "input_too_large"}
 	}
 	cmd := exec.CommandContext(ctx, exe, args...)
+	hideWindow(cmd)
 	cmd.Dir = r.Workspace
 	cmd.Env = append(serviceEnv(r.Workspace), "CODEX_THREAD_ID="+r.Thread, "RELAYFINCH_EXPECTED_SCOPE="+r.Scope)
 	if r.Action != "review" && r.Action != "interrupt" {

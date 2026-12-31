@@ -9,6 +9,8 @@ import (
 	"syscall"
 )
 
+func confirmProject(identity, string) bool { return false }
+
 func findCodex(_ string) string {
 	path, err := exec.LookPath("codex")
 	if err != nil {
@@ -32,6 +34,7 @@ func private(path string) {
 }
 func detach(c *exec.Cmd)         { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 func bindServer(c *exec.Cmd)     { c.SysProcAttr.Pdeathsig = syscall.SIGKILL }
+func hideWindow(*exec.Cmd)       {}
 func contain(c *exec.Cmd) func() { return func() { syscall.Kill(-c.Process.Pid, syscall.SIGKILL) } }
 func birth(pid int) string {
 	b, e := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")

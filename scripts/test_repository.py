@@ -361,6 +361,13 @@ def make_temp_root():
 
 
 class RepositoryGuideTests(unittest.TestCase):
+    def test_desktop_consent_entry(self):
+        for name in (GUIDE, "plugins/codex/skills/relayfinch/SKILL.md",
+                     "plugins/codex/main_windows.go", "docs/user/PORTABLE.md"):
+            with self.subTest(name=name):
+                self.assertIn("relayfinch_request_consent", (ROOT / name).read_text(encoding="utf8"))
+        self.assertTrue((ROOT / "cmd/relayfinch/consent_windows.go").is_file())
+
     def test_scheduler_acceptance_is_opt_in(self):
         native = ROOT / "cmd/relayfinch/server_task_windows_test.go"
         guide = (ROOT / "docs/development/PORTABLE.md").read_text(encoding="utf8")

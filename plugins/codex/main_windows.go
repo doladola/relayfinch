@@ -24,6 +24,7 @@ import (
 )
 
 var version string
+var consentUnknown = errors.New("consent_unconfirmed_no_retry_use_relayfinch_probe")
 
 type adapter struct{ dir, addr string }
 
@@ -66,6 +67,13 @@ type startupGate struct {
 
 var startup startupGate
 
+func hideWindow(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+}
+
 // Only offline execution calls reach the gate. A healthy server always wins.
 func (g *startupGate) attempt(since time.Time, launch func() error) error {
 	g.Lock()
@@ -88,8 +96,11 @@ func (a adapter) launch(ctx context.Context) error {
 	}
 	cmd := exec.CommandContext(ctx, program, "server", "start")
 	cmd.Dir = filepath.Dir(program)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
-	cmd.Env = programEnv()
+	hideWindow(cmd)
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
+	// Allow the launcher to ask the desktop user about a legacy task.
+	// This marker never authorizes a registration change.
+	cmd.Env = append(programEnv(), "RELAYFINCH_DESKTOP=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, err := cmd.Output()
@@ -97,7 +108,7 @@ func (a adapter) launch(ctx context.Context) error {
 		var failure struct{ Error string }
 		if json.Unmarshal(stderr.Bytes(), &failure) == nil {
 			switch failure.Error {
-			case "server_registration_required", "server_registration_mismatch", "scheduler_unavailable", "scheduler_not_ready", "scheduler_launch_failed", "server_control_busy", "server_start_timeout", "port_conflict", "invalid_port", "server_unreachable":
+			case "server_registration_required", "server_registration_mismatch", "server_update_cancelled", "interactive_desktop_required", "scheduler_unavailable", "scheduler_not_ready", "scheduler_launch_failed", "server_control_busy", "server_start_timeout", "port_conflict", "invalid_port", "server_unreachable":
 				return errors.New(failure.Error + "_not_dispatched")
 			}
 		}
@@ -123,15 +134,95 @@ func programEnv() []string {
 	return env
 }
 
+func consentPermission(args json.RawMessage) (string, error) {
+	args = bytes.TrimSpace(args)
+	if len(args) == 0 {
+		return "workspace-write", nil
+	}
+	if args[0] != '{' {
+		return "", errors.New("invalid_consent_input")
+	}
+	var in struct {
+		Permission json.RawMessage `json:"permission"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(args))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+		return "", errors.New("invalid_consent_input")
+	}
+	if len(in.Permission) == 0 {
+		return "workspace-write", nil
+	}
+	var permission string
+	if json.Unmarshal(in.Permission, &permission) != nil || (permission != "read-only" && permission != "workspace-write") {
+		return "", errors.New("invalid_permission")
+	}
+	return permission, nil
+}
+
+type consentResult struct {
+	Granted    bool   `json:"granted"`
+	Permission string `json:"permission"`
+}
+
+func (a adapter) requestConsent(ctx context.Context, permission, dir string) (*mcp.CallToolResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
+	defer cancel()
+	program := a.program()
+	if program == "" {
+		return nil, unavailable
+	}
+	// Run the trusted local program directly, never through a shell or HTTP.
+	cmd := exec.CommandContext(ctx, program, "project-consent", permission, dir)
+	cmd.Dir = dir
+	cmd.Env = programEnv()
+	hideWindow(cmd)
+	data, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		var failure struct{ Error string }
+		if errors.As(err, &exit) && json.Unmarshal(exit.Stderr, &failure) == nil {
+			switch failure.Error {
+			case "interactive_desktop_required", "offline_check_failed", "workspace_changed", "unsafe_display_path", "missing_codex", "project_configuration_blocked", "workspace_overlaps_private_state", "host_changed":
+				return nil, errors.New(failure.Error + "_not_dispatched")
+			}
+		}
+		return nil, consentUnknown
+	}
+	var out struct {
+		Granted    *bool   `json:"granted"`
+		Permission *string `json:"permission"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&out) != nil || dec.Decode(new(any)) != io.EOF || out.Granted == nil || out.Permission == nil || *out.Permission != permission {
+		return nil, consentUnknown
+	}
+	result := consentResult{Granted: *out.Granted, Permission: *out.Permission}
+	text, err := json.Marshal(result)
+	if err != nil {
+		return nil, consentUnknown
+	}
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: string(text)}},
+		StructuredContent: result,
+	}, nil
+}
+
 // Never follow redirects or use an environment proxy. Pin the POST to the
 // checked connection: a new listener must not inherit an in-flight request.
 func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
 	since := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// A cold start may require a user decision about a legacy task.
+	limit := 10 * time.Second
+	if !read {
+		limit = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	started := false
 	for {
-		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", a.addr)
+		conn, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp4", a.addr)
 		if err == nil {
 			tr := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
 				if conn == nil {
@@ -143,7 +234,9 @@ func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
 			}, MaxResponseHeaderBytes: 8192}
 			client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+a.addr+"/v1/health", nil)
-			resp, err := client.Do(req)
+			health, done := context.WithTimeout(ctx, 10*time.Second)
+			defer done()
+			resp, err := client.Do(req.WithContext(health))
 			if err != nil {
 				return nil, conflict
 			}
@@ -186,6 +279,13 @@ func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToo
 		}
 		a.dir = dir
 	}
+	if r.Params.Name == "relayfinch_request_consent" {
+		permission, err := consentPermission(r.Params.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		return a.requestConsent(ctx, permission, dir)
+	}
 	read := r.Params.Name == "relayfinch_probe" || r.Params.Name == "relayfinch_status"
 	args := r.Params.Arguments
 	if len(args) == 0 {
@@ -204,6 +304,7 @@ func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToo
 				return nil, err
 			}
 			cmd := exec.CommandContext(ctx, program, "query")
+			hideWindow(cmd)
 			cmd.Env = programEnv()
 			cmd.Dir = dir
 			cmd.Stdin = bytes.NewReader(body)
@@ -233,6 +334,24 @@ func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToo
 		return nil, unknown
 	}
 	return &result, nil
+}
+
+func requestConsentTool() *mcp.Tool {
+	return &mcp.Tool{
+		Name:        "relayfinch_request_consent",
+		Description: "Ask the local user for RelayFinch project consent through a native prompt. Does not dispatch a task; verify with relayfinch_probe afterwards. Permission defaults to workspace-write.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"permission": map[string]any{
+					"type":    "string",
+					"enum":    []string{"read-only", "workspace-write"},
+					"default": "workspace-write",
+				},
+			},
+			"additionalProperties": false,
+		},
+	}
 }
 
 func run() error {
@@ -265,6 +384,7 @@ func run() error {
 	if err = json.Unmarshal(data, &tools); err != nil {
 		return err
 	}
+	tools = append(tools, requestConsentTool())
 	s := mcp.NewServer(&mcp.Implementation{Name: "relayfinch", Version: version}, nil)
 	for _, tool := range tools {
 		s.AddTool(tool, a.call)

@@ -122,7 +122,9 @@ class Portable(unittest.TestCase):
                             if "id" in msg:
                                 result = json.loads(proc.stdout.readline())
                                 if msg["id"] == 2:
-                                    self.assertEqual(len(result["result"]["tools"]), 7)
+                                    tools = result["result"]["tools"]
+                                    self.assertEqual(len(tools), 8)
+                                    self.assertIn("relayfinch_request_consent", [t["name"] for t in tools])
                         return result
                     finally:
                         proc.stdin.close()
@@ -140,6 +142,12 @@ class Portable(unittest.TestCase):
             self.assertNotIn("synthetic-user-credential", str(first))
             self.assertNotIn(sentinel, str(first))
             self.assertIn("dispatch_enabled", str(first))
+            self.assertFalse((app / "data/ledger.sqlite").exists())
+            # Reject a caller-supplied directory before opening any dialog.
+            self.assertIn("invalid_consent_input", str(call("request_consent", {"dir": str(home)})))
+            mismatch = subprocess.run([exe, "project-consent", "workspace-write", home], **opts)
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("workspace_changed", mismatch.stderr)
             self.assertFalse((app / "data/ledger.sqlite").exists())
             manual = None
             if bound:
@@ -243,7 +251,8 @@ class Portable(unittest.TestCase):
                     time.sleep(.1)
                 servers = ask(4, "mcpServerStatus/list", threadId=tid)["data"]
                 server, = [s for s in servers if "relayfinch_probe" in s["tools"]]
-                self.assertEqual(len(server["tools"]), 7)
+                self.assertEqual(len(server["tools"]), 8)
+                self.assertIn("relayfinch_request_consent", server["tools"])
                 result = ask(5, "mcpServer/tool/call", threadId=tid, server=server["name"],
                              tool="relayfinch_probe", arguments={})
                 probe = json.loads(result["content"][0]["text"])

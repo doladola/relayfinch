@@ -94,6 +94,7 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 			return nil, reply, err
 		}
 		cmd := exec.CommandContext(deadline, must(os.Executable()), "plugin-"+name)
+		hideWindow(cmd)
 		cmd.Dir = c.dir
 		for _, k := range []string{"WINDIR", "SYSTEMROOT", "USERPROFILE", "HOME", "TEMP", "TMP", "PATHEXT", "COMSPEC", "APPDATA", "LOCALAPPDATA", "USERNAME", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "GOMODCACHE", "USER", "LANG"} {
 			if v, ok := os.LookupEnv(k); ok {

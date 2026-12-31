@@ -88,7 +88,7 @@ func main() {
 		require(len(args) == 2, "expected_plan_apply_restore")
 		printJSON(configureHooks(configHome(), args[1], true))
 		return
-	case "project-authorize", "project-revoke":
+	case "project-authorize", "project-revoke", "project-consent":
 		manageProject(args)
 		return
 	case "self-check":

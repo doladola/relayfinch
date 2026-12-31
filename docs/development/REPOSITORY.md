@@ -152,7 +152,7 @@
 <!-- repository-guide:skills -->
 | 路径 | 角色 | 是否随包 |
 | --- | --- | --- |
-| `plugins/codex/skills/relayfinch/` | 便携版 Codex 工具调用与授权边界。 | 是（独立 ZIP） |
+| `plugins/codex/skills/relayfinch/` | 便携版 Codex 工具调用与授权边界。适配器在七个核心工具之外注册本机确认工具 `relayfinch_request_consent`，由 [Windows 主程序](../../cmd/relayfinch/consent_windows.go) 显示对话框。 | 是（独立 ZIP） |
 | `plugin/skills/relayfinch/` | 插件任务 Skill：在已授权项目中调用插件工具探查、派发、跟踪、返工和验收；含 `SKILL.md`。 | 是（插件包） |
 | `plugin/skills/setup/` | 首次安装、主机/项目授权、凭证、自检和通知诊断 Skill；`plugin.json` 的 `onboardingSkill` 指向它；含 `SKILL.md`。 | 是（插件包） |
 | `.agents/skills/relayfinch-dev/` | 源码仓库开发迭代 Skill：Issue、工作树、验证、CI、发布与安装；含 `SKILL.md`。 | 否（仅仓库） |
