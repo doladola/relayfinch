@@ -2,7 +2,7 @@
 
 > 0.3 主程序和插件的当前构建、通信及验收见[便携版开发说明](PORTABLE.md)。下文如涉及原安装器、恢复包或多版本管理，仅用于旧版回归。
 
-本页说明已实现行为。跨框架适配、权限取舍及交付设计见[目标设计与讨论纪要](DESIGN.md)和[决策记录](decisions/README.md)。
+本页说明已实现行为。上游授权与主控侧任务模板的目标设计见 [ADR-007 上游授权与 Task](decisions/007-upstream-permissions-and-tasks.md)。跨框架适配、权限取舍及交付设计见[目标设计与讨论纪要](DESIGN.md)和[决策记录](decisions/README.md)。
 
 RelayFinch 在项目所在的主机执行后台任务。CLI 和插件共享 Go 核心。默认插件只查询本机状态，委派包另行开放四个任务操作和一个离线自检工具。下列 Go 文件都位于 [cmd/relayfinch](../../cmd/relayfinch/)。
 
