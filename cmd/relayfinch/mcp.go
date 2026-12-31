@@ -45,6 +45,7 @@ type connection struct {
 	dispatch      bool
 	keySource     string
 	serviceOnline bool
+	upstream      *upstreamLimit
 }
 
 func (c *connection) requestScope(meta mcp.Meta) (string, error) {
@@ -98,7 +99,16 @@ func (c *connection) call(ctx context.Context, r *mcp.CallToolRequest, in status
 			info["core"] = coreStatus()
 		}
 		if c.dispatch {
+			if portable == "yes" {
+				info["upstream_permission"] = "unverified"
+				if c.upstream != nil && c.upstream.valid(now()) {
+					info["upstream_permission"] = c.upstream.Permission
+				}
+			}
 			c.describeGrant(ctx, info, scope)
+			if info["upstream_permission"] == "unverified" {
+				info["dispatch_enabled"] = false
+			}
 		}
 		return nil, info, nil
 	case "relayfinch_status":
@@ -207,6 +217,9 @@ func (c *connection) describeGrant(ctx context.Context, info obj, scope string) 
 	describeActivity(tx, c.dir, scope, info)
 	paused := flag(tx, "disabled") != "" || flag(tx, "pause") != ""
 	g := projectPermission(tx, c.identity)
+	if portable == "yes" && g.Permission != "" && (c.upstream == nil || g.CLI != c.upstream.CLI) {
+		info["upstream_permission"] = "unverified"
+	}
 	if g.Permission == "" {
 		info["paused"] = paused
 		info["dispatch_enabled"] = false

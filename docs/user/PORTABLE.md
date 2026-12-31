@@ -6,7 +6,7 @@
 
 1. 在该目录运行 `relayfinch.exe init`（Linux 用 `./relayfinch init`）。首次生成 `relayfinch.yaml` 和 `config/` 中的 YAML 默认值。数据、任务历史和运行文件在程序旁的 `data/`，请勿分享整个安装目录。
 2. Windows 要使用按需启动，请在安装目录执行一次 `.\relayfinch.exe install`。从 0.3.2 或更早版本升级时，即使 PATH 已配置也要执行一次，并更新独立插件 ZIP。看到 `server_registered=true` 表示已注册当前用户的按需任务。它没有开机、登录或定时触发器，不要求管理员权限。`changed` 表示用户 PATH 是否变更，若有变更请在新登录会话检查命令指向。
-3. 直接运行主程序或使用 `relayfinch serve` 可手动启动。默认监听 `127.0.0.1:8765`，仅适用于可信本机环境。当前没有本机调用者身份认证，同机其他进程可能访问接口。不要转发端口或部署到多人共享主机。端口冲突时检查占用者或同步调整主程序 `relayfinch.yaml` 和插件包内 `adapter.yaml` 的 `port`，不要直接改客户端缓存。
+3. 直接运行主程序或使用 `relayfinch serve` 可手动启动。默认监听 `127.0.0.1:8765`，仅适用于可信本机环境。Windows 插件派发会核验配套程序和宿主。查询和停服接口仍可能被同机进程访问。不要转发端口或部署到多人共享主机。端口冲突时检查占用者或同步调整主程序 `relayfinch.yaml` 和插件包内 `adapter.yaml` 的 `port`，不要直接改客户端缓存。
 
 Windows 后台按需启动需要任务计划程序支持 1.6 版任务定义。升级时，同步更新主程序和插件 ZIP，并按上面的安装步骤更新原目录下的旧任务。看到 `server_install_required_not_dispatched` 表示检测到旧任务，本次没有派发。插件不会在调用时自动改写旧任务或弹出确认框。手动运行 `relayfinch serve` 会保留前台终端。
 
@@ -28,6 +28,15 @@ Windows 后台按需启动需要任务计划程序支持 1.6 版任务定义。�
 | `relayfinch server restart` | 先安全停止，再启动。任务活动、派发未决或状态不明时拒绝停服。 |
 
 遇到 `server_registration_required`，在安装目录重新执行安装命令。若系统策略限制任务计划程序，可在普通独立终端使用 `relayfinch serve` 前台运行。插件启动失败后，同一插件进程 30 秒内不再启动，已经恢复的服务随时可连接。不要让主控反复尝试修复。
+
+### 委派权限
+
+Windows 主程序和插件 ZIP 必须来自同一次构建。对已有许可的项目，插件在每次运行和续派时自动传入当前 Codex 沙箱允许的文件访问范围。无需每次重做项目授权。
+
+- 探测时同时查看 `project_permission` 和 `upstream_permission`。只有两者都允许写入时才能委派写任务。探测结果只反映本次调用。
+- 希望用开发模型做只读工作时，让主控在 `relayfinch_run` 或 `relayfinch_send` 中设置 `read_only: true`。该线程后续续派保持只读。需要改为写入时，重新核对权限并新建任务。同一请求编号不可更改收窄选项。
+- `upstream_permission_required_not_dispatched` 表示插件无法确认宿主或映射权限。`untrusted_adapter_not_dispatched` 表示服务无法验证适配器。请核对安装的两个文件，交主控处理权限不足的步骤。不要更改沙箱来重试。
+- 撤销后不能续派。重新授权不会使旧任务恢复可续派状态。若回执丢失，先按原请求编号查询状态。
 
 **外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。不要向对话粘贴密钥。
 

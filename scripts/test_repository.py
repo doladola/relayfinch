@@ -369,6 +369,11 @@ class RepositoryGuideTests(unittest.TestCase):
             self.assertIn(name, doc)
             self.assertTrue((ROOT / "scripts" / name).is_file())
 
+    def test_portable_adapter_pair(self):
+        self.assertIn("适配器摘要", (ROOT / GUIDE).read_text(encoding="utf8"))
+        for name in ("portable.py", "test_portable.py"):
+            self.assertIn("main.adapterSHA256=", (ROOT / "scripts" / name).read_text(encoding="utf8"))
+
     def test_portable_console_roles(self):
         guide = (ROOT / GUIDE).read_text(encoding="utf8")
         self.assertIn("前台 CLI 控制台", guide)
