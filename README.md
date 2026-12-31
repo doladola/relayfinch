@@ -1,5 +1,7 @@
 # RelayFinch（信雀）
 
+![RelayFinch logo](logo.svg)
+
 > Delegate the work. Keep the flow.
 
 RelayFinch 让你在 Codex 会话中把代码查找、修改和测试交给后台任务。你可以继续处理其他工作，稍后在原会话查看结果、检查改动，或请执行任务的模型继续修改。
