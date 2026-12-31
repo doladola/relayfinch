@@ -5,11 +5,12 @@
 | 目标 | 从这里开始 |
 | --- | --- |
 | 了解仓库目录、脚本职责、交付边界和改动联查 | [仓库结构与职责](REPOSITORY.md) |
-| 回顾产品定位、架构讨论与未决事项 | [目标设计与讨论纪要](DESIGN.md) · [架构决策索引](decisions/README.md) |
+| 回顾产品定位、架构讨论与未决事项 | [ADR-007 上游授权与 Task](decisions/007-upstream-permissions-and-tasks.md) · [目标设计与讨论纪要](DESIGN.md) · [架构决策索引](decisions/README.md) |
 | 新会话定位任务、核对版本和丢失的回执 | [跨会话恢复](RESUME.md) |
 | 用 RelayFinch 开发自身 | [单次委派自举](WORKFLOW.md#单次委派自举) · [可验证交付](ARCHITECTURE.md#可验证交付) |
 | 创建 Issue、隔离工作树、提交 PR 和清理 | [Issue 开发流程](WORKFLOW.md) |
 | 修改任务执行、权限或恢复行为 | [架构与设计决策](ARCHITECTURE.md) |
+| 复查 Codex 原生权限与上游审批 | [离线实验与能力矩阵](CODEX_PERMISSIONS.md) |
 | 复现问题、运行回归 | [自动化离线回归](TESTING.md#自动化离线回归) · [测试指南](TESTING.md) · [验证范围和沙箱排查](VALIDATION.md) |
 | 验证个人私有插件分发 | [Plugin Creator 实验](CREATOR.md) |
 | 规划下一步或准备交付 | [开发优先级](ROADMAP.md) · [发布清单](RELEASE.md) |
