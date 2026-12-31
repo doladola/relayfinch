@@ -40,6 +40,23 @@ Windows 主程序和插件 ZIP 必须来自同一次构建。对已有许可的�
 
 **外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。不要向对话粘贴密钥。
 
+### 多个 Git 工作树共用外发许可
+
+默认许可只对当前目录生效。如果你经常为同一仓库新建工作树，并且愿意让这些工作树把任务内容和 Worker 读取的代码发给 OpenCode Go，可以在**主工作树根目录**一次性选择仓库范围。以下两项任选其一，由用户本人操作。无需改变已有的目录许可。
+
+| 目的 | 主程序操作 |
+| --- | --- |
+| 允许所有符合条件的工作树只读委派 | `relayfinch project-authorize read-only confirm-opencode-go --repository` |
+| 允许工作区写入，仍受本次宿主权限限制 | `relayfinch project-authorize workspace-write confirm-opencode-go --repository` |
+| 仅拒绝当前工作树中的后续委派 | `relayfinch project-revoke` |
+| 撤销整个仓库的共享许可 | `relayfinch project-revoke --repository` |
+
+已有目录许可和本地拒绝优先。即使重新授权仓库，本地拒绝也保留。要重新允许该目录，请明确给它单独授权。仓库撤销后，已有及未来工作树都不能再凭该许可派发或续派。单独授权的目录不受影响，已运行的任务不会被强制中断。
+
+主程序只识别同机、同用户、登记关系完整的普通 Git 工作树根目录。独立克隆、子模块和无法验证身份的路径不能继承。主控应为每个工作树单独探测，核对 `project_permission_source`（`directory` 目录、`repository` 仓库、`denied` 本地拒绝、`none` 无可用许可）及 `effective_permission`。任务、会话和请求回执仍按工作树隔离。
+
+共享许可只需要在主工作树选择一次。撤销共享许可可以在主工作树或登记有效的关联工作树执行。新建工作树的文件系统如果无法报告目录创建时间，或原路径已经被另一个目录替换，请改用单独的目录许可。重新选择仓库范围会更新工作树清单，原许可下的任务不能据此续派。
+
 ### 权限不足时
 
 当前版本未开启后台动态审批。遇到权限不足，Worker 可以交回已完成的部分，由主控在原客户端继续处理。查询进度不会弹窗，也不需要复制终端命令。

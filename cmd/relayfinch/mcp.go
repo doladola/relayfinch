@@ -226,6 +226,7 @@ func describeActivity(tx *sql.Tx, dir, scope string, info obj) {
 }
 
 func (c *connection) describeGrant(ctx context.Context, info obj, scope string) {
+	info["project_permission_source"] = "none"
 	conn, err := snapshotDB(c.home)
 	check(err)
 	if conn == nil {
@@ -237,6 +238,9 @@ func (c *connection) describeGrant(ctx context.Context, info obj, scope string) 
 	describeActivity(tx, c.dir, scope, info)
 	paused := flag(tx, "disabled") != "" || flag(tx, "pause") != ""
 	g := projectPermission(tx, c.identity)
+	if g.source != "" {
+		info["project_permission_source"] = g.source
+	}
 	if portable == "yes" && g.Permission != "" && (c.upstream == nil || g.CLI != c.upstream.CLI) {
 		info["upstream_permission"] = "unverified"
 	}
@@ -257,6 +261,13 @@ func (c *connection) describeGrant(ctx context.Context, info obj, scope string) 
 	}
 	info["paused"] = paused
 	info["dispatch_enabled"] = !changed && info["key_present"] == true && !paused && info["socket_length_ok"] == true && !projectBlocked(c.dir)
+	if info["dispatch_enabled"] == true && info["upstream_permission"] != "unverified" {
+		permission := g.Permission
+		if info["upstream_permission"] == "read-only" {
+			permission = "read-only"
+		}
+		info["effective_permission"] = permission
+	}
 }
 
 func projectChanged(g projectGrant) (changed bool) {
