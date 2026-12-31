@@ -24,6 +24,7 @@ type task struct {
 	DebugMode                                                                            string `json:",omitempty"`
 	DebugFailed                                                                          bool   `json:",omitempty"`
 	trace                                                                                *debugTrace
+	UpstreamIssued                                                                       int64  `json:",omitempty"`
 	Project                                                                              string `json:",omitempty"`
 	WorkspaceKey                                                                         string `json:",omitempty"`
 	ID, Request, Parent, Home, Thread, Turn, Model, Effort, Permission, Template, Config string
@@ -106,6 +107,9 @@ func reserveWithTimeout(req, thread, parent, name, prompt, effort string, write 
 	return reserveDebug(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, "", false)
 }
 func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm bool) (*task, bool) {
+	return reserveLimited(req, thread, parent, name, prompt, effort, write, revision, timeoutSeconds, mode, confirm, false, upstreamLimit{})
+}
+func reserveLimited(req, thread, parent, name, prompt, effort string, write bool, revision string, timeoutSeconds *int, mode string, confirm, readOnly bool, limit upstreamLimit) (*task, bool) {
 	if root != "" && exists(corePath("state.json")) {
 		reservation := coreLock("reservation", 5*time.Second)
 		require(reservation != nil, "core_busy_not_accepted")
@@ -130,16 +134,29 @@ func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, 
 	if mode != "" {
 		identity = append(identity, mode)
 	}
+	if readOnly {
+		identity = append(identity, "read-only")
+	}
 	hash := digest(identity)
 	tx := must(db.Begin())
 	defer tx.Rollback()
 	if old := find(tx, "request=?", req); old != nil {
 		require((old.Project != "") == (revision != ""), "request_conflict")
+		if old.Project != "" {
+			require(old.Project == revision, "project_grant_changed")
+			current := projectPermission(tx, localIdentity())
+			require(current.Revision == revision, "project_grant_changed")
+			if limit.Issued != 0 {
+				limit.check(current, now())
+				require(old.Permission == "read-only" || limit.Permission == "workspace-write", "write_not_authorized")
+			}
+		}
 		var d string
 		check(tx.QueryRow("select digest from tasks where id=?", old.ID).Scan(&d))
 		require(hash == d, "request_conflict")
 		if timeoutSeconds != nil {
-			require(old.Template == "develop" && old.Permission == "workspace-write", "invalid_timeout")
+			p, ok := tasks[old.Template]
+			require(ok && old.Template == "develop" && p.Permission == "workspace-write", "invalid_timeout")
 		}
 		return old, false
 	}
@@ -152,6 +169,12 @@ func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, 
 		current := projectPermission(tx, localIdentity())
 		require(current.Revision == revision, "project_grant_changed")
 		grant = current.Permission
+		if limit.Issued != 0 {
+			limit.check(current, now())
+			if limit.Permission == "read-only" {
+				grant = "read-only"
+			}
+		}
 	}
 	require(grant != "", "authorization_required")
 	require(os.Getenv(key) != "", "missing_key")
@@ -159,11 +182,15 @@ func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, 
 	created := now()
 	t := &task{ID: uid(), Home: uid(), Thread: thread, Request: req, Parent: parent, State: "pending", Phase: "unsent", Model: model, Created: created}
 	t.Project = revision
+	t.UpstreamIssued = limit.Issued
 	t.WorkspaceKey = digest(workspace)
 	if thread != "" {
 		old := find(tx, "json_extract(data,'$.Thread')=?", thread)
 		require(old != nil && flag(tx, "retired:"+old.Home) == "", "thread_not_found")
 		require((old.Project != "") == (revision != ""), "thread_origin_mismatch")
+		if old.Project != "" {
+			require(old.Project == revision, "project_grant_changed")
+		}
 		t.Home = old.Home
 		t.Baseline = old.Cumulative
 		name = old.Template
@@ -186,11 +213,20 @@ func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, 
 		require(name == "", "template_permission")
 		p.Permission = "workspace-write"
 	}
+	templatePermission := p.Permission
 	if t.Permission != "" {
-		if name == "" && !write {
+		switch {
+		case name == "" && !write:
+			p.Permission = t.Permission
+		case write:
+			require(p.Permission == t.Permission, "permission_mismatch")
+		default:
+			require(t.Permission == "read-only" || p.Permission == "workspace-write", "permission_mismatch")
 			p.Permission = t.Permission
 		}
-		require(p.Permission == t.Permission, "permission_mismatch")
+	}
+	if readOnly {
+		p.Permission = "read-only"
 	}
 	require(grant == "workspace-write" || p.Permission == "read-only", "write_not_authorized")
 	if effort == "" {
@@ -202,7 +238,7 @@ func reserveDebug(req, thread, parent, name, prompt, effort string, write bool, 
 	t.Template = name
 	t.Effort = effort
 	if timeoutSeconds != nil {
-		require(name == "develop" && p.Permission == "workspace-write", "invalid_timeout")
+		require(name == "develop" && templatePermission == "workspace-write", "invalid_timeout")
 		t.Deadline = created + int64(*timeoutSeconds)
 	} else {
 		t.Deadline = created + int64(cfg.Timeout)

@@ -153,6 +153,9 @@ func main() {
 		debugCommand(cmd, args[1])
 		return
 	}
+	if portable == "yes" && (cmd == "plugin-run" || cmd == "plugin-send") {
+		require(trustedParent(), "untrusted_portable_caller")
+	}
 	if strings.HasPrefix(cmd, "plugin-") {
 		require(os.Getenv("RELAYFINCH_EXPECTED_SCOPE") == scope, "scope_mismatch")
 		require(!within(workspace, root) && !within(root, workspace), "workspace_overlaps_private_state")

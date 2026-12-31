@@ -25,10 +25,16 @@ def build(output):
     program = output / (prefix + SUFFIX)
     env = dict(os.environ, CGO_ENABLED="0", GOARCH="amd64")
     flags = ["go", "build", "-trimpath", "-buildvcs=false"]
-    subprocess.run([*flags, "-ldflags", f"-X main.portable=yes -X main.sourceRevision={revision} -X main.sourceModified={str(dirty).lower()}",
-                    "-o", program, "./cmd/relayfinch"], cwd=ROOT, env=env, check=True)
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
+        ldflags = f"-X main.portable=yes -X main.sourceRevision={revision} -X main.sourceModified={str(dirty).lower()}"
+        if WIN:
+            adapter = base / "adapter.exe"
+            subprocess.run([*flags, "-ldflags", "-H=windowsgui -X main.version=" + version,
+                            "-o", adapter, "./plugins/codex"], cwd=ROOT, env=env, check=True)
+            ldflags += " -X main.adapterSHA256=" + hashlib.sha256(adapter.read_bytes()).hexdigest()
+        subprocess.run([*flags, "-ldflags", ldflags, "-o", program, "./cmd/relayfinch"],
+                       cwd=ROOT, env=env, check=True)
         exe = base / ("relayfinch" + SUFFIX)
         shutil.copy2(program, exe)
         subprocess.run([exe, "init"], cwd=output, check=True)
@@ -38,9 +44,6 @@ def build(output):
             tools = subprocess.check_output([exe, "tool-list"], cwd=output)
             if len(json.loads(tools)) != 7:
                 raise RuntimeError("Unexpected tool count")
-            adapter = base / "adapter.exe"
-            subprocess.run([*flags, "-ldflags", "-H=windowsgui -X main.version=" + version,
-                            "-o", adapter, "./plugins/codex"], cwd=ROOT, env=env, check=True)
             source = ROOT / "plugins/codex"
             manifest = json.loads((source / "plugin.json").read_bytes())
             manifest["version"] = version

@@ -43,6 +43,9 @@ func windowsWorkerTip(goos string) string {
 }
 func workerPrompt(t *task, prompt, goos string) string {
 	message := "[relayfinch " + t.ID + "] Work only in the assigned scope. No delegation, other agents, credentials, external services, git management or publishing. " + tasks[t.Template].Output + ". Return only JSON with status, summary, changed_files (strings), tests (objects with command and result), issues (strings)."
+	if t.Template == "develop" && t.Permission == "read-only" {
+		message += " This delegation is read-only. Report findings without editing files or running commands that require writes."
+	}
 	if input := tasks[t.Template].Input; input != "" {
 		message += " Input: " + input + "."
 	}
@@ -90,6 +93,7 @@ func (t *task) supervise(prompt string) {
 		return
 	}
 	if t.Project != "" && !recovering {
+		t.checkUpstream(now())
 		g := verifyProject(db, t.Project)
 		cli = g.CLI
 		require(flag(db, "disabled") == "" && flag(db, "pause") == "", "dispatch_paused")
@@ -130,11 +134,15 @@ func (t *task) supervise(prompt string) {
 	res := r.request(method, args)
 	id := str(sub(res, "thread"), "id")
 	debug(encode(obj{"model": res["model"], "provider": res["modelProvider"], "cwd": res["cwd"], "sandbox": res["sandbox"]}))
+	if t.UpstreamIssued != 0 {
+		require(workerWithinLimit(t.Permission, sub(res, "sandbox")), "worker_mismatch")
+	}
 	mode := strings.ReplaceAll(strings.ToLower(str(sub(res, "sandbox"), "type")), "-", "")
 	require(sub(res, "sandbox")["networkAccess"] != true && id != "" && (t.Thread == "" || t.Thread == id) && str(res, "model") == model && str(res, "modelProvider") == provider && sameDir(str(res, "cwd"), workspace) && mode == strings.ReplaceAll(t.Permission, "-", "") && res["approvalPolicy"] == "never", "worker_mismatch")
 	t.trace.runtime(res)
 	require(flag(db, "disabled") == "" && flag(db, "pause") == "", "dispatch_paused")
 	if t.Project != "" {
+		t.checkUpstream(now())
 		require(projectPermission(db, localIdentity()).Revision == t.Project, "project_grant_changed")
 		safeProject(workspace)
 	}

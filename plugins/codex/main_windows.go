@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"relayfinch/plugins/codex/localpeer"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,6 +25,7 @@ import (
 )
 
 var version string
+var stdioHost string
 
 type adapter struct{ dir, addr string }
 
@@ -140,7 +142,7 @@ func programEnv() []string {
 
 // Never follow redirects or use an environment proxy. Pin the POST to the
 // checked connection: a new listener must not inherit an in-flight request.
-func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
+func (a adapter) connect(ctx context.Context, read, external bool) (*http.Client, error) {
 	since := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -148,6 +150,14 @@ func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
 	for {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", a.addr)
 		if err == nil {
+			if external {
+				program := a.program()
+				peer := localpeer.TCP(conn.LocalAddr(), conn.RemoteAddr())
+				if peer == "" || program == "" || !strings.EqualFold(program, peer) {
+					conn.Close()
+					return nil, conflict
+				}
+			}
 			tr := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
 				if conn == nil {
 					return nil, conflict
@@ -181,6 +191,9 @@ func (a adapter) connect(ctx context.Context, read bool) (*http.Client, error) {
 }
 
 func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if ctx.Err() != nil {
+		return nil, errors.New("cancelled_not_dispatched")
+	}
 	thread, _ := r.Params.Meta["threadId"].(string)
 	if thread == "" || len(thread) > 128 || strings.TrimSpace(thread) != thread || strings.ContainsAny(thread, "\r\n\x00") {
 		return nil, errors.New("missing_or_invalid_thread_id")
@@ -206,11 +219,20 @@ func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToo
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
-	body, err := json.Marshal(map[string]any{"Workspace": dir, "Thread": thread, "Name": r.Params.Name, "Arguments": args})
+	request := map[string]any{"Workspace": dir, "Thread": thread, "Name": r.Params.Name, "Arguments": args}
+	external := r.Params.Name == "relayfinch_run" || r.Params.Name == "relayfinch_send"
+	if external || r.Params.Name == "relayfinch_probe" {
+		limit := hostScope(r.Params.Meta, dir, stdioHost)
+		if external && limit == nil {
+			return nil, errors.New("upstream_permission_required_not_dispatched")
+		}
+		request["Upstream"] = limit
+	}
+	body, err := json.Marshal(request)
 	if err != nil || len(args) > 65536 {
 		return nil, errors.New("invalid_input")
 	}
-	client, err := a.connect(ctx, read)
+	client, err := a.connect(ctx, read, external)
 	if err != nil {
 		if read && err == unavailable {
 			// A one-shot read does not start the daemon or renew its idle timer.
@@ -241,6 +263,9 @@ func (a adapter) call(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToo
 		return nil, unknown
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, errors.New("untrusted_adapter_not_dispatched")
+	}
 	if resp.StatusCode == 409 || resp.StatusCode == 503 || resp.StatusCode == 400 {
 		return nil, errors.New("service_rejected_not_dispatched")
 	}
@@ -281,7 +306,8 @@ func run() error {
 	if err = json.Unmarshal(data, &tools); err != nil {
 		return err
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "relayfinch", Version: version}, nil)
+	stdioHost = localpeer.Stdio()
+	s := mcp.NewServer(&mcp.Implementation{Name: "relayfinch", Version: version}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Experimental: map[string]any{sandboxKey: map[string]any{}}}})
 	for _, tool := range tools {
 		s.AddTool(tool, a.call)
 	}

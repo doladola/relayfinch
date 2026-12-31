@@ -21,6 +21,7 @@ var portable string
 type portableCall struct {
 	Workspace, Thread, Name string
 	Arguments               json.RawMessage
+	Upstream                *upstreamLimit `json:",omitempty"`
 }
 
 func portableEntry(args []string) bool {
@@ -63,6 +64,9 @@ func portableEntry(args []string) bool {
 	case "query", "portable-call":
 		prepareResources(exe)
 		var in portableCall
+		if cmd == "portable-call" && adapterPlatform {
+			require(trustedParent(), "untrusted_portable_caller")
+		}
 		check(json.NewDecoder(os.Stdin).Decode(&in))
 		require(cmd == "portable-call" || in.Name == "relayfinch_probe" || in.Name == "relayfinch_status", "invalid_query")
 		portableTool(&in, cmd == "portable-call")
@@ -132,6 +136,7 @@ func portableTool(in *portableCall, online bool) {
 	c := &connection{identity: localIdentity(), home: root, dispatch: true}
 	if in != nil {
 		require(c.dir == in.Workspace, "workspace_changed")
+		c.upstream = in.Upstream
 		switch in.Name {
 		case "relayfinch_probe", "relayfinch_run", "relayfinch_send":
 			c.keySource = prepareCredential()
@@ -225,6 +230,10 @@ func (s *portableService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	if !acceptUpstream(r, in) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	s.mu.Lock()
 	if s.stopping || s.active >= 16 {
 		s.mu.Unlock()
@@ -245,7 +254,7 @@ func (s *portableService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(409)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 165*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 165*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "portable-call")
 	cmd.Dir = in.Workspace

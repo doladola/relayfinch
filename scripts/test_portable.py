@@ -1,4 +1,5 @@
 """Isolated native smoke test. No real Home, model request or authorization."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -111,8 +112,10 @@ class Portable(unittest.TestCase):
             overlay = base / "overlay.json"
             overlay.write_text(json.dumps({"Replace": {
                 str(root / "cmd/relayfinch/credential_windows.go"): str(fake)}}), encoding="utf8")
+            with zipfile.ZipFile(next(output.glob("*codex.zip"))) as bundle:
+                pin = hashlib.sha256(bundle.read("bin/adapter.exe")).hexdigest()
             subprocess.run(["go", "build", "-overlay", overlay, "-trimpath", "-buildvcs=false",
-                            "-ldflags", "-X main.portable=yes", "-o", exe, "./cmd/relayfinch"],
+                            "-ldflags", "-X main.portable=yes -X main.adapterSHA256=" + pin, "-o", exe, "./cmd/relayfinch"],
                            cwd=root, env=dict(os.environ, CGO_ENABLED="0"), check=True)
             plugin = base / "plugin"
             with zipfile.ZipFile(next(output.glob("*codex.zip"))) as z:
@@ -149,7 +152,7 @@ class Portable(unittest.TestCase):
 
             args = dict(request_id="unapproved", template="explore", prompt="fixture")
             env["PATH"] = ""
-            self.assertIn("unavailable_not_dispatched", str(call("run", args)))
+            self.assertIn("upstream_permission_required_not_dispatched", str(call("run", args)))
             env["PATH"] = str(app)
             env["OPENCODE_API_KEY"] = sentinel
             self.assertIn("missing_or_invalid_thread_id", str(call("probe", {}, "")))
@@ -164,7 +167,7 @@ class Portable(unittest.TestCase):
             if bound:
                 rejected = subprocess.run([exe, "serve-detached"], **opts)
                 self.assertIn("core_job_bound", rejected.stderr)
-                self.assertIn("server_registration_required_not_dispatched", str(call("run", args)))
+                self.assertIn("server_registration_required_not_dispatched", str(call("review", {})))
                 manual = subprocess.Popen([exe, "serve"], cwd=work, env=env)
                 for _ in range(100):
                     with socket.socket() as client:
@@ -173,9 +176,10 @@ class Portable(unittest.TestCase):
                     time.sleep(.05)
             try:
                 with ThreadPoolExecutor(max_workers=2) as pool:
-                    calls = [pool.submit(call, "run", args, user) for user in ("thread-a", "thread-b")]
+                    calls = [pool.submit(call, "review", {}, user) for user in ("thread-a", "thread-b")]
                     for future in calls:
-                        self.assertIn("project_authorization_required", str(future.result()))
+                        self.assertTrue(future.result()["result"]["isError"])
+                self.assertIn("upstream_permission_required_not_dispatched", str(call("run", args)))
                 live = call("probe", {})["result"]["structuredContent"]
                 self.assertTrue(live["service_online"])
                 self.assertTrue(live["key_present"])
@@ -271,6 +275,25 @@ class Portable(unittest.TestCase):
                 self.assertTrue(probe["key_present"])
                 self.assertFalse(probe["service_online"])
                 self.assertFalse(probe["dispatch_enabled"])
+                self.assertIn(probe["upstream_permission"], ("read-only", "workspace-write"))
+                # A real App Server supplies the sandbox via _meta. Exercise the matched
+                # adapter and service without a grant, a provider request or a task.
+                with subprocess.Popen([app / "relayfinch.exe", "serve"], cwd=work, env=isolated) as service:
+                    try:
+                        for _ in range(100):
+                            status = subprocess.run([app / "relayfinch.exe", "server", "status"],
+                                cwd=work, env=isolated, check=True, capture_output=True, timeout=5)
+                            if json.loads(status.stdout)["running"]:
+                                break
+                            time.sleep(.05)
+                        denied = ask(6, "mcpServer/tool/call", threadId=tid, server=server["name"],
+                                     tool="relayfinch_run", arguments=dict(
+                                         request_id="no-grant", template="explore", prompt="fixture"))
+                        self.assertIn("project_authorization_required", str(denied))
+                    finally:
+                        subprocess.run([app / "relayfinch.exe", "stop"], cwd=work, env=isolated, timeout=10)
+                        if service.poll() is None:
+                            service.terminate()
             finally:
                 child.stdin.close()
                 try:

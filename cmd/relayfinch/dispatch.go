@@ -16,6 +16,7 @@ type dispatchInput struct {
 	Request        string `json:"request_id"`
 	Template       string `json:"template"`
 	Prompt         string `json:"prompt"`
+	ReadOnly       bool   `json:"read_only,omitempty"`
 	Debug          string `json:"debug,omitempty"`
 	ConfirmDebug   bool   `json:"confirm_debug,omitempty"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
@@ -24,6 +25,7 @@ type repairInput struct {
 	Request        string `json:"request_id"`
 	Parent         string `json:"parent_task"`
 	Prompt         string `json:"prompt"`
+	ReadOnly       bool   `json:"read_only,omitempty"`
 	Debug          string `json:"debug,omitempty"`
 	ConfirmDebug   bool   `json:"confirm_debug,omitempty"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
@@ -68,7 +70,7 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 		defer func() {
 			if failure := recover(); failure != nil {
 				switch failure {
-				case "core_job_bound", "core_busy_not_accepted", "core_rolled_back_not_accepted", "core_recovery_required", "core_start_failed", "core_start_timeout":
+				case "upstream_permission_required", "project_authorization_required", "core_job_bound", "core_busy_not_accepted", "core_rolled_back_not_accepted", "core_recovery_required", "core_start_failed", "core_start_timeout":
 					err = errors.New(failure.(string))
 				default:
 					err = errors.New("operation_unconfirmed_check_status")
@@ -85,7 +87,7 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 		}
 		deadline, cancel := context.WithTimeout(ctx, 35*time.Second)
 		defer cancel()
-		if root != "" && loadCore().installed() {
+		if portable != "yes" && root != "" && loadCore().installed() {
 			req := coreRequest{Action: name, Workspace: c.dir, Thread: r.Params.Meta["threadId"].(string), Scope: sc, Body: body}
 			if external {
 				req.Key = os.Getenv(key)
@@ -104,6 +106,9 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 		cmd.Env = append(cmd.Env, childEnvExtra...)
 		cmd.Env = append(cmd.Env, "PATH="+allowedPath(os.Getenv("PATH"), c.dir), "CODEX_THREAD_ID="+r.Params.Meta["threadId"].(string), "RELAYFINCH_EXPECTED_SCOPE="+sc)
 		if external {
+			if portable == "yes" {
+				cmd.Env = append(cmd.Env, c.portableLimit(deadline, sc))
+			}
 			cmd.Env = append(cmd.Env, key+"="+os.Getenv(key))
 		}
 		cmd.Stdin = strings.NewReader(body)
@@ -125,8 +130,8 @@ func addOperation[T any](s *mcp.Server, c *connection, name, description string,
 }
 
 func (c *connection) addDispatch(s *mcp.Server) {
-	addOperation[dispatchInput](s, c, "run", "Send an authorized explore or develop task to OpenCode Go. Optional timeout_seconds is 1800 or 3600 for develop tasks only. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
-	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. Optional timeout_seconds (1800 or 3600, develop only) is per attempt and not inherited. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
+	addOperation[dispatchInput](s, c, "run", "Send an authorized explore or develop task to OpenCode Go. Set read_only=true to restrict this request and subsequent repairs. Optional timeout_seconds is 1800 or 3600 for develop tasks only. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
+	addOperation[repairInput](s, c, "send", "Send a repair to the original Worker. read_only=true narrows access and cannot be undone by a later repair. Optional timeout_seconds (1800 or 3600, develop only) is per attempt and not inherited. Optional debug off/basic/full, full requires explicit user consent and confirm_debug=true. Uses external model quota.", true)
 	addOperation[reviewInput](s, c, "review", "Record pass, fail or takeover and acknowledge the matching event atomically.", false)
 	addOperation[stopInput](s, c, "interrupt", "Request interruption of one running task in this conversation.", false)
 	c.addSelfCheck(s)
@@ -149,6 +154,7 @@ func pluginOperation(cmd string) {
 	var req, prompt, name, thread, parent string
 	var mode string
 	var confirm bool
+	var readOnly bool
 	var timeoutSeconds *int
 	switch cmd {
 	case "plugin-run":
@@ -157,6 +163,7 @@ func pluginOperation(cmd string) {
 		require(in.Template == "explore" || in.Template == "develop", "unknown_template")
 		name, req, prompt, timeoutSeconds = in.Template, in.Request, in.Prompt, in.TimeoutSeconds
 		mode, confirm = in.Debug, in.ConfirmDebug
+		readOnly = in.ReadOnly
 	case "plugin-send":
 		var in repairInput
 		check(json.NewDecoder(os.Stdin).Decode(&in))
@@ -164,6 +171,7 @@ func pluginOperation(cmd string) {
 		require(t.Project != "" && t.Thread != "" && t.Finished != 0 && (t.Template == "explore" || t.Template == "develop"), "invalid_parent")
 		thread, parent, req, prompt, timeoutSeconds = t.Thread, t.ID, in.Request, in.Prompt, in.TimeoutSeconds
 		mode, confirm = in.Debug, in.ConfirmDebug
+		readOnly = in.ReadOnly
 	default:
 		panic("unknown_operation")
 	}
@@ -171,9 +179,16 @@ func pluginOperation(cmd string) {
 	if secret := os.Getenv(key); secret != "" {
 		require(!strings.Contains(prompt, secret) && !strings.Contains(req, secret), "credential_in_input")
 	}
-	g := verifyProject(db, "")
+	var limit boundLimit
+	if portable == "yes" {
+		require(json.Unmarshal([]byte(os.Getenv(upstreamEnv)), &limit) == nil && limit.Scope == scope && limit.Revision != "", "upstream_permission_required")
+	}
+	g := verifyProject(db, limit.Revision)
+	if portable == "yes" {
+		limit.check(g, now())
+	}
 	cli = g.CLI
-	t, fresh := reserveDebug(req, thread, parent, name, prompt, "", false, g.Revision, timeoutSeconds, mode, confirm)
+	t, fresh := reserveLimited(req, thread, parent, name, prompt, "", false, g.Revision, timeoutSeconds, mode, confirm, readOnly, limit.upstreamLimit)
 	t = handoff(t, fresh, prompt)
 	printJSON(obj{"relayfinch": "accepted", "task": t.ID, "task_id": t.ID, "request_id": t.Request, "accepted": true, "state": t.State})
 }

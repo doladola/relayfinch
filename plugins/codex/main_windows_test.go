@@ -85,7 +85,7 @@ func TestNoReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := adapter{dir, strings.TrimPrefix(srv.URL, "http://")}
-		params := &mcp.CallToolParamsRaw{Name: "relayfinch_run", Meta: mcp.Meta{"threadId": "synthetic"}, Arguments: []byte(`{"request_id":"one","prompt":"fixture"}`)}
+		params := &mcp.CallToolParamsRaw{Name: "relayfinch_review", Meta: mcp.Meta{"threadId": "synthetic"}, Arguments: []byte(`{"request_id":"one","prompt":"fixture"}`)}
 		_, err = a.call(context.Background(), &mcp.CallToolRequest{Params: params})
 		srv.Close()
 		if valid && (!errors.Is(err, unknown) || posts.Load() != 1) {
