@@ -19,7 +19,7 @@ flowchart TB
     U["用户"] <--> H["上游客户端与主控 Agent"]
     T["用户级或项目级 Task"] --> H
     H <--> P["上游适配器 · Plugin"]
-    P <--> C["RelayFinch Core · 调度与统计"]
+    P <--> C["RelayFinch Core"]
     C <--> A["执行适配器"]
     A <--> W["Worker 与执行框架"]
     W --> S["框架沙箱与工具"]
