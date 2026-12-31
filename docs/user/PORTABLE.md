@@ -40,6 +40,12 @@ Windows 主程序和插件 ZIP 必须来自同一次构建。对已有许可的�
 
 **外发前确认项目权限。** 任务说明、模型读取的项目内容和命令结果会发往 OpenCode Go 并消耗额度。仅在愿意授权时，在实际项目根目录选用 `relayfinch project-authorize read-only confirm-opencode-go` 或 `relayfinch project-authorize workspace-write confirm-opencode-go`。用 `relayfinch project-revoke` 撤销。不要向对话粘贴密钥。
 
+### 权限不足时
+
+当前版本未开启后台动态审批。遇到权限不足，Worker 可以交回已完成的部分，由主控在原客户端继续处理。查询进度不会弹窗，也不需要复制终端命令。
+
+`config/settings.yaml` 中的 `approval_timeout_seconds` 为单次申请等待上限，取值为 1 至 86400 的整数，旧配置省略时使用 120 秒。该值不会开启审批、扩大权限或延长任务总时限。没有可信审批通道时直接拒绝，不等待超时。
+
 ### 为主控配置任务指南
 
 安装目录的 `config/tasks/` 存放用户定义。首次初始化提供 `explore.yaml` 和 `develop.yaml`，可直接修改或新增文件。工作区根目录的 `.relayfinch/tasks/` 用于项目定义。同名时采用项目整份文件，删除项目文件后恢复用户定义。两处都没有则拒绝派发。无效定义应先修复，不会静默回退。请使用普通文件和目录。

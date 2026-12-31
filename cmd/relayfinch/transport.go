@@ -126,7 +126,7 @@ func (r *rpc) request(method string, p obj) obj {
 }
 func (r *rpc) deny(m obj) {
 	if m["id"] != nil && m["method"] != nil {
-		r.write(obj{"id": m["id"], "error": obj{"code": -32601, "message": "interaction unavailable"}})
+		r.write(deniedInteraction(m))
 	}
 }
 func (r *rpc) init() {

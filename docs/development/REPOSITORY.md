@@ -131,8 +131,8 @@
 | `scripts/test-issue.ps1` | PowerShell Issue 工作流回归，使用临时 Git 仓库和模拟 GitHub。 | `.github/workflows/offline.yml`、手工。 |
 | `scripts/portable.py` | 构建独立主程序和 Windows Codex ZIP，将适配器摘要嵌入配套主程序，保留前台 CLI 控制台并为 stdio 适配器关闭控制台。 | CI、手工 |
 | `scripts/test_portable.py` | 在临时目录验收便携产物、Windows PE 子系统、服务生命周期和插件按需启动。Windows 实际任务注册另见[原生验收](PORTABLE.md)。 | CI、手工 |
-| `scripts/probe_codex_permissions.py` | 在临时 Home 验证 Codex 与合成 MCP 服务的[权限元数据和表单交互](CODEX_PERMISSIONS.md)。 | 手工，不随产品发布。 |
-| `scripts/test_probe_codex_permissions.py` | 用合成 App Server 和 MCP 夹具验证拒绝、超时、隔离和清理。 | CI、手工 |
+| `scripts/probe_codex_permissions.py` | 在临时 Home 验证 Codex 与合成 MCP 服务的[权限元数据、表单交互和受理后收取](CODEX_PERMISSIONS.md)。 | 手工，不随产品发布。 |
+| `scripts/test_probe_codex_permissions.py` | 用合成 App Server 和 MCP 夹具验证分次收取、拒绝、超时、隔离和清理。 | CI、手工 |
 | `scripts/probe_plugin_zip.py` | 比较 Skill ZIP 的 CLI 安装路径。加 `--mcp` 单独构建并验证 Windows stdio 插件，夹具位于 `scripts/testdata/mcp-probe/main.go`。 | 手工实验，不随产品发布。 |
 | `scripts/test_repository.py` | 核对本指南固定格式清单（关键目录与脚本等双向漂移、关键根文件存在）、入口直链、相对链接和示例命令路径；不记录全树快照。 | `unittest discover`、CI、手工。 |
 | `scripts/test_worker_tools.py`、`scripts/test_dev.py`、`scripts/test_resume.py`、`scripts/test_metrics.py`、`scripts/test_wait_ci.py` | Worker 入口、开发预检与项目环境、恢复证据、指标和 CI 等待的离线测试。 | `unittest discover -s scripts`、CI、定向测试。 |
@@ -166,7 +166,7 @@
 <!-- repository-guide:resources -->
 | 路径 | 用途 |
 | --- | --- |
-| `resources/settings.yaml` | 并发、超时、Hook 等运行设置。 |
+| `resources/settings.yaml` | 并发、任务与单次权限申请超时、Hook 等运行设置。 |
 | `resources/models.yaml` | 模型、提供方、推理等级和密钥环境变量名。 |
 | `resources/tasks/explore.yaml` | 给主控的探查指南，沿用只读执行约束。 |
 | `resources/tasks/develop.yaml` | 给主控的开发步骤、推理等级与交付要求。 |

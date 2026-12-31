@@ -20,8 +20,10 @@ func validExplicitTimeout(seconds int) bool {
 }
 
 type task struct {
-	DebugMode                                                                            string `json:",omitempty"`
-	DebugFailed                                                                          bool   `json:",omitempty"`
+	approvals                                                                            *pendingApprovals
+	ApprovalNotices                                                                      []approvalNotice `json:",omitempty"`
+	DebugMode                                                                            string           `json:",omitempty"`
+	DebugFailed                                                                          bool             `json:",omitempty"`
 	trace                                                                                *debugTrace
 	UpstreamIssued                                                                       int64  `json:",omitempty"`
 	Project                                                                              string `json:",omitempty"`
@@ -315,6 +317,16 @@ func (t *task) usage(total obj) {
 	}
 }
 func (t *task) save(final bool) {
+	// Publish only a redacted snapshot on the normal heartbeat. A restored
+	// task never recreates a live approval from the ledger.
+	t.ApprovalNotices = nil
+	if !final && t.State == "running" && t.approvals != nil {
+		for _, view := range t.approvals.List(scope) {
+			if view.Binding.Task == t.ID {
+				t.ApprovalNotices = append(t.ApprovalNotices, approvalNotice{ID: digest(view.Binding), DeadlineMS: view.Deadline.UnixMilli()})
+			}
+		}
+	}
 	tx := must(db.Begin())
 	defer tx.Rollback()
 	if final {

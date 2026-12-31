@@ -12,6 +12,7 @@ import (
 	"runtime"
 	rdebug "runtime/debug"
 	"strings"
+	"time"
 
 	"relayfinch"
 
@@ -362,6 +363,18 @@ func scopedSnapshot(ctx context.Context, dir, scope string, in statusInput) (obj
 		var t task
 		check(json.Unmarshal([]byte(data), &t))
 		row := obj{"task_id": id, "state": t.State, "phase": t.Phase, "unread_event": event.String}
+		if t.State == "running" && t.Finished == 0 && len(t.ApprovalNotices) > 0 {
+			var pending []approvalNotice
+			at := time.Now().UnixMilli()
+			for _, notice := range t.ApprovalNotices {
+				if notice.DeadlineMS > at {
+					pending = append(pending, notice)
+				}
+			}
+			if len(pending) > 0 {
+				row["pending_approvals"] = pending
+			}
+		}
 		if in.Task != "" || in.Request != "" {
 			if t.DebugMode != "" {
 				row["debug"] = t.DebugMode

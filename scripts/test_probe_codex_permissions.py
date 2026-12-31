@@ -373,6 +373,28 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(server["command"], sys.executable)
         self.assertEqual(server["args"][:5], ["-I", "-B", str(SCRIPT), "--fixture", "--state"])
 
+    def test_deferred_wait_is_scoped_and_consumed_once(self):
+        proc, channel, _ = self.start_fixture("deferred", 2.0)
+
+        def call(index, name, thread):
+            _send(proc, {"jsonrpc": "2.0", "id": index, "method": "tools/call",
+                         "params": {"name": name, "arguments": dict(probe.SPOOF_ARGUMENTS),
+                                    "_meta": {"threadId": thread}}})
+
+        call(1, probe.START_TOOL, "owner")
+        self.assertEqual(_response(channel, 1)["result"]["content"][0]["text"], "accepted")
+        call(2, probe.WAIT_TOOL, "other")
+        self.assertTrue(_response(channel, 2)["result"]["isError"])
+        call(3, probe.WAIT_TOOL, "owner")
+        request = channel.get(5)
+        self.assertEqual(request["method"], "elicitation/create")
+        _send(proc, {"jsonrpc": "2.0", "id": request["id"],
+                     "result": {"action": "cancel", "content": None}})
+        result = _response(channel, 3)["result"]
+        self.assertFalse(probe._parse_tool_result(result)["accepted"])
+        call(4, probe.WAIT_TOOL, "owner")
+        self.assertTrue(_response(channel, 4)["result"]["isError"])
+
     def test_fixture_declines_and_redacts_metadata(self):
         proc, channel, state_path = self.start_fixture("decline", 2.0)
         _send(proc, {

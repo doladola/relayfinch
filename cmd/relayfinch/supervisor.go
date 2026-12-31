@@ -160,6 +160,11 @@ func sameDir(a, b string) bool {
 	return e == nil && f == nil && os.SameFile(x, y)
 }
 func (t *task) watch(r *rpc, start int) {
+	// No production host may approve until client identity and interaction
+	// have been verified. Recovery always starts without a reply channel.
+	approvals := approvalSession{pendingApprovals: newPendingApprovals(seconds(cfg.ApprovalTimeout), time.Now), scope: scope, task: t, write: r.write}
+	t.approvals = approvals.pendingApprovals
+	defer approvals.TaskTerminal(scope, t.ID)
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	var output string
@@ -169,14 +174,25 @@ func (t *task) watch(r *rpc, start int) {
 	writeTracker := newWorkspaceWriteTracker(t.Template, t.Permission, workspace)
 	for {
 		select {
+		case reply, connected := <-approvals.host.replies:
+			approvals.respond(reply, connected)
+			t.save(false)
 		case m := <-r.messages:
 			if m == nil {
+				approvals.Disconnect(scope, t.ID)
 				t.trace.event("disconnect", nil)
 				t.Timing.observe(time.Now(), "disconnect", "", "")
 				time.Sleep(100 * time.Millisecond)
 				require(start != -1, "proxy_lost")
 				t.recoverLive(filepath.Join(root, "homes", t.Home))
 				return
+			}
+			if m["method"] == permissionRequest && m["id"] != nil {
+				approvals.receive(m)
+				if approvals.host.replies != nil {
+					t.save(false)
+				}
+				continue
 			}
 			r.deny(m)
 			if m["id"] == float64(start) && m["method"] == nil {
@@ -238,6 +254,7 @@ func (t *task) watch(r *rpc, start int) {
 				t.usage(sub(sub(p, "tokenUsage"), "total"))
 				if interrupt == 0 && t.Turn != "" && t.overBudget() {
 					t.Reason = "token_budget"
+					approvals.send(approvals.Interrupt(scope, t.ID, t.Thread, t.Turn)...)
 					r.call("turn/interrupt", obj{"threadId": t.Thread, "turnId": t.Turn})
 					interrupt = now() + int64(cfg.Grace)
 				}
@@ -260,6 +277,7 @@ func (t *task) watch(r *rpc, start int) {
 				return
 			}
 		case <-tick.C:
+			approvals.send(approvals.Expire()...)
 			require(!dead(t.Server, t.ServerBirth), "server_lost")
 			if now()-beat >= 2 {
 				t.save(false)
@@ -291,6 +309,7 @@ func (t *task) watch(r *rpc, start int) {
 			}
 			if action == "interrupt" {
 				require(t.Turn != "", "missing_turn")
+				approvals.send(approvals.Interrupt(scope, t.ID, t.Thread, t.Turn)...)
 				r.call("turn/interrupt", obj{"threadId": t.Thread, "turnId": t.Turn})
 				interrupt = now() + int64(cfg.Grace)
 			}
