@@ -14,6 +14,8 @@ import (
 
 // Project consent is separate from CLI grants and from per-thread task ownership.
 type projectGrant struct {
+	source, treeRevision, pinKey, pinValue string
+
 	HostCheck                                                          string `json:",omitempty"`
 	Host, User, Directory, Provider, Endpoint, Model, Data, Permission string
 	CLI, Binary, Build, Revision                                       string
@@ -24,15 +26,6 @@ const transferScope = "task instructions, workspace content read by Worker, comm
 
 func (id identity) projectKey() string {
 	return "plugin-project:" + digest([]string{id.host, id.uid, id.dir, provider, endpoint, model, transferScope})
-}
-
-func projectPermission(q reader, id identity) projectGrant {
-	var g projectGrant
-	if raw := flag(q, id.projectKey()); raw != "" {
-		check(json.Unmarshal([]byte(raw), &g))
-		require(g.Host == id.host && g.User == id.uid && g.Directory == id.dir && g.Provider == provider && g.Endpoint == endpoint && g.Model == model && g.Data == transferScope && g.Revision != "" && g.Checked > 0 && (g.Permission == "read-only" || g.Permission == "workspace-write"), "invalid_project_grant")
-	}
-	return g
 }
 
 func within(dir, path string) bool {
@@ -89,8 +82,13 @@ func manageProject(args []string) {
 	require(!within(id.dir, root) && !within(root, id.dir), "workspace_overlaps_private_state")
 	switch args[0] {
 	case "project-authorize":
-		require(len(args) == 3 && (args[1] == "read-only" || args[1] == "workspace-write") && args[2] == "confirm-opencode-go", "explicit_project_consent_required")
+		repository := len(args) == 4 && args[3] == "--repository"
+		require((len(args) == 3 || repository) && (args[1] == "read-only" || args[1] == "workspace-write") && args[2] == "confirm-opencode-go", "explicit_project_consent_required")
 		safeProject(id.dir)
+		var repo, tree string
+		if repository {
+			repo, tree = repositoryRoot(id.dir)
+		}
 		require(cli != "", "missing_codex")
 		program := physicalWorkspace(cli)
 		if runtime.GOOS != "windows" {
@@ -104,14 +102,31 @@ func manageProject(args []string) {
 		g.HostCheck = hostCheck(g)
 		openDB()
 		defer db.Close()
+		if repository {
+			repoNow, treeNow := repositoryRoot(id.dir)
+			require(repo == repoNow && tree == treeNow, "workspace_changed")
+			safeProject(id.dir)
+			setFlag(id.repositoryKey(repo), encode(repositoryConsent{Repository: repo, MainTree: tree, Trees: registeredTrees(id.dir, repo, tree), Grant: g}))
+			printJSON(obj{"scope": "repository", "permission": g.Permission, "workspace": id.dir})
+			return
+		}
 		setFlag(id.projectKey(), encode(g))
 		printJSON(g)
 	case "project-revoke":
-		require(len(args) == 1, "invalid_arguments")
+		repository := len(args) == 2 && args[1] == "--repository"
+		require(len(args) == 1 || repository, "invalid_arguments")
+		key := id.projectKey()
+		kind := "directory"
+		if repository {
+			repo, _, ok := trustedWorktree(id.dir)
+			require(ok, "untrusted_worktree")
+			key = id.repositoryKey(repo)
+			kind = "repository"
+		}
 		openDB()
 		defer db.Close()
-		setFlag(id.projectKey(), "")
-		printJSON(obj{"revoked": true, "workspace": id.dir, "in_flight": "not_interrupted"})
+		setFlag(key, "")
+		printJSON(obj{"scope": kind, "revoked": true, "workspace": id.dir, "in_flight": "not_interrupted"})
 	}
 }
 
@@ -120,7 +135,7 @@ func verifyProject(q reader, expected string) projectGrant {
 	require(id.dir == workspace, "workspace_changed")
 	g := projectPermission(q, id)
 	require(g.Permission != "", "project_authorization_required")
-	require(expected == "" || expected == g.Revision, "project_grant_changed")
+	require(expected == "" || expected == g.effectiveRevision(), "project_grant_changed")
 	safeProject(id.dir)
 	if portable == "yes" {
 		require(!projectChanged(g), "project_recheck_required")

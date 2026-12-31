@@ -192,7 +192,7 @@ func pluginOperation(cmd string) {
 		limit.check(g, now())
 	}
 	cli = g.CLI
-	t, fresh := reserveChoice(req, thread, parent, name, prompt, "", false, g.Revision, timeoutSeconds, mode, confirm, readOnly, upgrade, limit.upstreamLimit)
+	t, fresh := reserveChoice(req, thread, parent, name, prompt, "", false, g.effectiveRevision(), timeoutSeconds, mode, confirm, readOnly, upgrade, limit.upstreamLimit)
 	t = handoff(t, fresh, prompt)
 	printJSON(obj{"relayfinch": "accepted", "task": t.ID, "task_id": t.ID, "request_id": t.Request, "accepted": true, "state": t.State})
 }

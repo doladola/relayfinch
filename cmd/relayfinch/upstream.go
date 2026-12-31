@@ -54,7 +54,7 @@ func (c *connection) portableLimit(ctx context.Context, sc string) string {
 	g := projectPermission(tx, c.identity)
 	require(g.Permission != "", "project_authorization_required")
 	c.upstream.check(g, now())
-	return upstreamEnv + "=" + encode(boundLimit{*c.upstream, g.Revision, sc})
+	return upstreamEnv + "=" + encode(boundLimit{*c.upstream, g.effectiveRevision(), sc})
 }
 
 type boundLimit struct {

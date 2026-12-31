@@ -157,7 +157,7 @@ func reserveChoice(req, thread, parent, name, prompt, effort string, write bool,
 		if old.Project != "" {
 			require(old.Project == revision, "project_grant_changed")
 			current := projectPermission(tx, localIdentity())
-			require(current.Revision == revision, "project_grant_changed")
+			require(current.effectiveRevision() == revision, "project_grant_changed")
 			if limit.Issued != 0 {
 				limit.check(current, now())
 				require(old.Permission == "read-only" || limit.Permission == "workspace-write", "write_not_authorized")
@@ -178,7 +178,10 @@ func reserveChoice(req, thread, parent, name, prompt, effort string, write bool,
 	grant := flag(tx, "grant:"+scope)
 	if revision != "" {
 		current := projectPermission(tx, localIdentity())
-		require(current.Revision == revision, "project_grant_changed")
+		require(current.effectiveRevision() == revision, "project_grant_changed")
+		if current.pinValue != "" {
+			must(tx.Exec("insert into flags(name,value) values(?,?)", current.pinKey, current.pinValue))
+		}
 		grant = current.Permission
 		if limit.Issued != 0 {
 			limit.check(current, now())

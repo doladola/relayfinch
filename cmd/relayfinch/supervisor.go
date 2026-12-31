@@ -140,7 +140,7 @@ func (t *task) supervise(prompt string) {
 	require(flag(db, "disabled") == "" && flag(db, "pause") == "", "dispatch_paused")
 	if t.Project != "" {
 		t.checkUpstream(now())
-		require(projectPermission(db, localIdentity()).Revision == t.Project, "project_grant_changed")
+		require(projectPermission(db, localIdentity()).effectiveRevision() == t.Project, "project_grant_changed")
 		safeProject(workspace)
 	}
 	t.Thread = id
