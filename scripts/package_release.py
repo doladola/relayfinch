@@ -148,6 +148,7 @@ def package(tmp, output, runtime=None):
         else:
             start = "按[插件手册](docs/user/PLUGIN.md)的预编译包步骤运行 `prepare`，再安装生成的本机市场。"
         (folder / "README.md").write_text(f"# {release} / {kind}\n\n{start}\n", encoding="utf8")
+        shutil.copy2(src / "logo.svg", folder / "logo.svg")
         fmt = "zip" if SYSTEM == "windows" else "gztar"
         archive = Path(shutil.make_archive(str(verified / f"{release}-{kind}"), fmt, folder))
         checksum = digest(archive)
